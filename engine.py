@@ -10,6 +10,7 @@ import numpy as np
 WAVES = ("1050", "1219", "1314", "1409", "1550", "1609")
 RING_FILE = re.compile(r"^(.*?)-(?:([1-5])环|Ch([1-5]))\.dat$", re.I)
 EXCEL_EPOCH = dt.date(1899, 12, 30)
+DEFAULT_GAP_SECONDS = 10
 
 
 def _files(folder):
@@ -167,7 +168,7 @@ def _segments(times, settings, supplied):
     else:
         try:
             cycle = int(settings.get("cycle", 1))
-            gap = float(settings.get("gap", 60))
+            gap = float(settings.get("gap", DEFAULT_GAP_SECONDS))
         except (ValueError, TypeError, OverflowError) as exc:
             raise ValueError("基准周期和分段阈值必须为有效数字") from exc
         if not 1 <= cycle <= n or not np.isfinite(gap) or gap <= 0:

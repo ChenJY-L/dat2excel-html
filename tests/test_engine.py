@@ -31,6 +31,16 @@ class EngineTests(unittest.TestCase):
             "\n".join(rows), encoding="ascii"
         )
 
+    def test_gap_is_strict_and_optional(self):
+        self.times = [43200, 43210, 43221, 43233]
+        for ring in range(1, 6):
+            self.make_ring(ring, "校准后")
+        for settings, expected in [({}, [2, 3, 4]), ({"gap": 11}, [2, 4]),
+                                   ({"auto": False}, [1])]:
+            with self.subTest(settings=settings):
+                rows = compute(self.folder, settings, [])["segments"]
+                self.assertEqual([s["cycle"] for s in rows], expected)
+
     def test_auto_segments_and_computations(self):
         result = compute(self.folder, {}, [])
         json.dumps(result, allow_nan=False)

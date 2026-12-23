@@ -112,6 +112,7 @@ async function files(key,list){
    if(!list)form.set('clear',key);else for(const f of list)form.append(key,f);
    status('正在核对文件…');
    doc=await call(url(),'PUT',form);p=doc.data;status('已保存');msg('');
+   previewToken++;preview=[];
    render();if(step===2)await refresh();
  }catch(e){if(!dirty)status('文件未更新');throw e}
  finally{$('view').inert=false}
@@ -161,9 +162,9 @@ function measurements(){
  return `<small>血糖 · 实测时间 / 数值</small>`+p.glucose.map((v,i)=>`<div class="glucose">${field('',`glucose.${i}.time`,'time')}${field('',`glucose.${i}.value`,'number')}${button('×','drop:'+i)}</div>`).join('')+button('＋ 添加血糖记录','point');
 }
 function options(){
- return `<div class="row">${field('OGTT','settings.ogtt','checkbox')}${field('自动分段','settings.auto','checkbox')}</div>
+ return `<div class="row">${field('OGTT','settings.ogtt','checkbox')}${field('按时间间隔自动分段','settings.auto','checkbox')}</div>
  <div class="grid">${field('基准周期','settings.cycle','number')}${field('间隔阈值（秒）','settings.gap','number')}</div>
- ${button('重新推荐全部基准','reset')}<p class="file">已手动设定的分段仅在重新推荐时重置。</p>
+ ${button('重新推荐全部基准','reset')}<p class="file">相邻周期间隔大于阈值时开启新段。已手动调整的测头需点击「重新推荐全部基准」应用新设置。</p>
  ${upload('选择绘图模板','template','json')} ${p.template?button('恢复默认','default'):''}<p class="file">${esc(p.templateName||'内置 · 双测头模板')}</p>`;
 }
 function doppler(){
@@ -189,7 +190,7 @@ function render(){
  $('view').innerHTML=`<div class="work" id="work"><aside>${panel('下载文件','<div id="downloads"></div>','open')}${panel('测头与文件',probes())}${panel('实验信息与标注',common())}${panel('血糖记录',`<div id="measure">${measurements()}</div>`,'open')}${panel('多普勒',doppler())}${panel('处理与模板',options())}</aside>
  <section><div class="row toolbar">${button('☰','collapse')}<h2>基准预览</h2>${check('linked','联动测头',linked)}${check('raw','扣除前',raw)}${check('third','波长差',third)}${check('bg','血糖',bg)}
  <span id="limits"><input type="number" placeholder="下限" value="${esc(limits[0])}"> – <input type="number" placeholder="上限" value="${esc(limits[1])}"></span></div>
- <div id="charts"></div><div class="card"><div class="row"><h2>基准分段</h2>${button('＋ 分段','split')}${button('刷新预览','refresh')}</div><p class="muted">实线：拖动目标基准　虚线：分段起点。按测头匹配最近周期。</p><div id="segments" class="scroll"></div></div></section></div>`;
+ <div id="charts"></div><div class="card"><div class="row"><h2>基准分段</h2>${button('＋ 分段','split')}${button('刷新预览','refresh')}</div><p class="muted">每个色框内拖动实线选择基准周期，拖动底部菱形调整分界。点击色框可在表格中修改目标时间。</p><div id="segments" class="scroll"></div></div></section></div>`;
  downloads();draw();
 }
 function sec(t){return t.split(':').reduce((s,x)=>s*60+Number(x),0)}
@@ -208,8 +209,57 @@ function edit(i,j,key,value){
  }
  active=i;touch();
 }
-async function refresh(){
+// Keep only the current workspace's preview in memory. Match engine._segments;
+// ambiguous timelines or invalid settings go back to the server for validation.
+function cachedPreview(r,group){
+ const {seconds,times,raw}=r,n=seconds.length;
+ const {auto,cycle,gap}=p.settings;
+ const mid=(seconds[0]+seconds[n-1])/2;
+ if(seconds[n-1]-seconds[0]>=86400)return null;
+ const manual=group.segments.length>0,cuts=[];
+ if(manual){
+  let i=0;
+  for(const s of group.segments){
+   const edge=near(s.start,mid);
+   while(i<n&&near(times[i],mid)<edge)i++;
+   if(i===n||(cuts.length?i<=cuts.at(-1):i!==0))return null;
+   cuts.push(i);
+  }
+ }else{
+  if(!Number.isInteger(cycle)||cycle<1||cycle>n||!(gap>0))return null;
+  cuts.push(0);
+  if(auto)for(let i=1;i<n;i++)if(seconds[i]-seconds[i-1]-gap>1e-6)cuts.push(i);
+ }
+ const series=[[],[],[]],segments=[];
+ for(let j=0;j<cuts.length;j++){
+  const a=cuts[j],b=cuts[j+1]??n;
+  const start=manual?group.segments[j].start:times[a];
+  const target=manual?group.segments[j].target:times[cuts.length>1?Math.min(a+1,b-1):cycle-1];
+  const t=near(target,(seconds[a]+seconds[b-1])/2);
+  // At an exact half-day tie the engine prefers the earlier day.
+  if(Math.abs(t-(seconds[a]+seconds[b-1])/2)===43200)return null;
+  let base=a;
+  for(let i=a+1;i<b;i++)if(Math.abs(seconds[i]-t)<Math.abs(seconds[base]-t))base=i;
+  segments.push({start,target,actual:times[base],cycle:base+1});
+  for(let i=a;i<b;i++){
+   for(let k=0;k<2;k++){
+    const v=raw[k][i],ref=raw[k][base];
+    series[k].push(v==null||ref==null?null:v-ref);
+   }
+   const x=series[0][i],y=series[1][i];
+   series[2].push(x==null||y==null?null:y-x);
+  }
+ }
+ return {...r,segments,series};
+}
+async function refresh(local=false){
  const token=++previewToken;
+ if(local && preview.length && preview.length===p.groups.length){
+  const next=preview.map((r,i)=>cachedPreview(r,p.groups[i]));
+  if(next.every(Boolean)){
+   preview=next;draw();return; // touch() already scheduled the settings save.
+  }
+ }
  await flush();
  if(token!==previewToken||step!==2)return;
  const rev=doc.revision;
@@ -218,7 +268,7 @@ async function refresh(){
   if(token!==previewToken||!p||step!==2)return;
   preview=data;msg('');draw();
  }catch(e){
-  if(token===previewToken&&$('charts')){$('charts').textContent='预览未更新，请检查文件、分段及处理设置。';table()}
+  if(token===previewToken&&$('charts')){preview=[];$('charts').textContent='预览未更新，请检查文件、分段及处理设置。';table()}
   throw e;
  }
 }
@@ -241,6 +291,18 @@ function draw(){
  const base=limits[0]===''?Math.min(0,...glucose.map(a=>a[1])):+limits[0];
  const top=limits[1]===''?Math.max(base+1,...glucose.map(a=>a[1])):+limits[1];
  const G=v=>148-(v-base)/(top-base||1)*132;
+ const {seconds,segments,times}=preview[active];
+ const segmentColor=j=>['#087e83','#b56419','#7055b5'][j%3];
+ const first=seconds[0],last=seconds.at(-1),mid=(first+last)/2;
+ const edges=segments.map((s,j)=>j?near(s.start,mid):first);
+ edges.push(last);
+ // Match the engine's whole-second boundaries, including midnight rollover.
+ let cursor=0;
+ const cuts=segments.map((s,j)=>{
+  while(j && cursor<times.length && near(times[cursor],mid)<edges[j])cursor++;
+  return cursor;
+ });
+ cuts.push(times.length);
  const line=(x,y,a,b,stroke,extra='')=>`<line x1="${x}" y1="${y}" x2="${a}" y2="${b}" stroke="${stroke}" ${extra}/>`;
  const label=(x,y,t,color='#71828a',anchor='middle')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}">${t}</text>`;
  let html=`<div class="row toolbar"><small>编辑测头</small><select id="active">${p.groups.map((g,i)=>`<option value="${i}" ${active===i?'selected':''}>${esc(groupName(i))}</option>`).join('')}</select>`+p.groups.map((g,i)=>`<span class="legend"><i style="background:${colors[i%colors.length]}"></i>${esc(groupName(i))}</span>`).join('')+(glucose.length?'<span class="legend"><i style="background:#bd4470"></i>血糖 · 右轴</span>':'')+'</div>';
@@ -265,26 +327,73 @@ function draw(){
   svg+=`<path d="${d}" stroke="${colors[i%colors.length]}" stroke-width="1.8" fill="none"/>`;
  });
  if(glucose.length)svg+=`<clipPath id="clip${k}"><rect x="${L-4}" width="${R-L+8}" y="12" height="140"/></clipPath><g clip-path="url(#clip${k})"><polyline points="${glucose.map(([t,v])=>X(t)+','+G(v)).join(' ')}" fill="none" stroke="#bd4470"/>${glucose.map(([t,v])=>`<circle cx="${X(t)}" cy="${G(v)}" fill="#bd4470" r="3.5"><title>${clock(t)} · ${v}</title></circle>`).join('')}</g>`;
- rows(active).forEach((s,j)=>{
-  const x=X(near(s.target,(start+end)/2)),b=X(near(s.start,(start+end)/2));
-  if(j)svg+=line(b,12,b,149,'#74858f','stroke-dasharray="4 4"');
-  svg+=`<g class="drag" data-index="${j}" transform="translate(${x},0)">${line(0,10,0,149,'#254554')}<path d="M-5 7H5L0 14Z" fill="#254554"/><rect x="-8" width="16" height="150" fill="transparent"/><title>${s.target}</title></g>`;
+ segments.forEach((s,j)=>{
+  const color=segmentColor(j);
+  if(segments.length>1){
+   const left=X(edges[j]),right=X(edges[j+1]);
+   const width=Math.max(2,right-left);
+   const caption='基准 '+(j+1);
+   svg+=`<g class="baseline-box" data-index="${j}" cursor="pointer">
+    <title>${caption} · ${s.start} – ${segments[j+1]?.start??clock(last)} · 实际匹配 ${s.actual}</title>
+    <rect x="${left}" y="12" width="${width}" height="137" stroke="${color}" fill="${color}" fill-opacity=".07"/>
+    ${width>=48?label(left+width/2,10,width>=155?caption+' · '+s.actual+' #'+s.cycle:caption,color):''}
+   </g>`;
+  }
+ });
+ segments.forEach((s,j)=>{
+  const x=X(seconds[s.cycle-1]),color=segmentColor(j);
+  svg+=`<g class="drag" data-index="${j}" transform="translate(${x},0)">${line(0,14,0,142,color,'stroke-width="2"')}<path d="M-6 12H6L0 20Z" fill="${color}"/><rect x="-8" y="12" width="16" height="130" fill="transparent"/><title>基准 ${j+1} · ${s.actual} · 第 ${s.cycle} 周期</title></g>`;
+  if(j)svg+=`<g class="boundary" data-index="${j}" transform="translate(${X(edges[j])},0)" style="cursor:ew-resize;touch-action:none">
+   ${line(0,12,0,148,'#455763','stroke-dasharray="4 4" pointer-events="none"')}
+   <path d="M0 141L7 148L0 155L-7 148Z" fill="#455763"/><rect x="-10" y="140" width="20" height="18" fill="transparent"/><title>拖动分界 · ${s.start}</title></g>`;
  });
  html+=`<div class="card chart"><h3>${title}</h3><svg viewBox="0 0 ${W} 180">${svg}</svg></div>`;
  });
  $('charts').innerHTML=html;
- document.querySelectorAll('.drag').forEach(node=>node.onpointerdown=e=>{
+ document.querySelectorAll('.baseline-box').forEach(node=>node.onclick=()=>{
+  document.querySelector(`[data-seg="${active}:${node.dataset.index}:target"]`)?.focus();
+ });
+ document.querySelectorAll('.drag,.boundary').forEach(node=>node.onpointerdown=e=>{
   e.preventDefault();const j=+node.dataset.index,box=node.ownerSVGElement.getBoundingClientRect();
+  const boundary=node.classList.contains('boundary');
+  const peers=document.querySelectorAll(`.${boundary?'boundary':'drag'}[data-index="${j}"]`);
   node.setPointerCapture(e.pointerId);
   let value;
   node.onpointermove=ev=>{
-   const x=Math.max(X(start),Math.min(X(end),(ev.clientX-box.left)*W/box.width));
-   value=clock(lo+(x-L)/(R-L)*(hi-lo));
-   document.querySelectorAll(`.drag[data-index="${j}"]`).forEach(n=>n.setAttribute('transform',`translate(${x},0)`));
+   const pointer=(ev.clientX-box.left)*W/box.width;
+   const t=lo+(pointer-L)/(R-L)*(hi-lo);
+   let x;
+   if(boundary){
+    // Keep at least one cycle on each side.
+    const min=near(times[cuts[j-1]],mid)+1,max=near(times[cuts[j+1]-1],mid);
+    const edge=Math.max(min,Math.min(max,Math.round(t)));
+    value=clock(edge);x=X(edge);
+    for(const index of [j-1,j]){
+     const left=index===j?x:X(edges[index]),right=index===j?X(edges[index+1]):x;
+     document.querySelectorAll(`.baseline-box[data-index="${index}"]`).forEach(group=>{
+      const rect=group.querySelector('rect');
+      rect.setAttribute('x',left);
+      rect.setAttribute('width',Math.max(2,right-left));
+      const caption=group.querySelector('text');
+      if(caption){
+       caption.setAttribute('x',(left+right)/2);
+       caption.style.visibility=caption.getComputedTextLength()>right-left?'hidden':'visible';
+      }
+     });
+    }
+   }else{
+    let a=cuts[j],b=cuts[j+1]-1;
+    while(a<b){
+     const m=Math.floor((a+b)/2);
+     if(t>(seconds[m]+seconds[m+1])/2)a=m+1;else b=m;
+    }
+    value=times[a];x=X(seconds[a]);
+   }
+   peers.forEach(n=>n.setAttribute('transform',`translate(${x},0)`));
   };
   node.onpointerup=async()=>{
    node.onpointermove=null;
-   if(value)try{edit(active,j,'target',value);await refresh()}catch(e){msg(e)}
+   if(value)try{edit(active,j,boundary?'start':'target',value);await refresh(true)}catch(e){draw();msg(e)}
   };
   node.onpointercancel=draw;
  });
@@ -321,11 +430,12 @@ async function command(cmd){
  case 'back':step=0;render();return;
  case 'ready':
   if(!p.groups.length||p.groups.some(g=>!doc.files[g.id]))throw Error('请为所有测头上传 DAT');
-  await flush();await call(url()+'/preview','POST',{revision:doc.revision});
-  p.ready=true;step=2;touch();render();return refresh();
+  await flush();
+  preview=await call(url()+'/preview','POST',{revision:doc.revision});
+  p.ready=true;step=2;touch();render();return flush();
  case 'add':
   p.groups.push({id:uid(),name:'',probe:'',site:'',fix:'',legend:'',segments:[]});
-  p.ready=false;step=1;touch();render();return;
+  previewToken++;preview=[];p.ready=false;step=1;touch();render();return;
  case 'remove':
   if(!confirm('移除该组及其原始 DAT？'))return;
   p.groups.splice(i,1);active=0;preview=[];if(!p.groups.length){step=1;p.ready=false}
@@ -338,14 +448,14 @@ async function command(cmd){
  case 'collapse':$('work').classList.toggle('closed');draw();return;
  case 'reset':
   if(!confirm('将按当前设置重新推荐全部测头的基准，覆盖已有手动分段？'))return;
-  p.groups.forEach(g=>g.segments=[]);touch();return refresh();
+  p.groups.forEach(g=>g.segments=[]);touch();return refresh(true);
  case 'split':{
   const value=prompt('新分段起点（追加到最后，HH:MM:SS）');
   if(!value)return;
   if(!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(value))throw Error('请使用 HH:MM:SS 格式');
-  edit(active,0,'split',value);table();return refresh();
+  edit(active,0,'split',value);table();return refresh(true);
  }
- case 'cut':edit(i,+num,'delete');table();return refresh();
+ case 'cut':edit(i,+num,'delete');table();return refresh(true);
  case 'retry':await flush();if(step===2)await refresh();return;
  case 'refresh':return refresh();
  case 'export':return exportExcel();
@@ -377,10 +487,10 @@ document.addEventListener('change',async e=>{
   if(t.dataset.seg){
    if(!t.value)throw Error('请填写有效时间');
    const [i,j,k]=t.dataset.seg.split(':');
-   edit(+i,+j,k,t.value.length===5?t.value+':00':t.value);table();return await refresh();
+   edit(+i,+j,k,t.value.length===5?t.value+':00':t.value);table();return await refresh(true);
   }
   if(step!==2)return;
-  if(t.dataset.path?.startsWith('settings.'))return await refresh();
+  if(t.dataset.path?.startsWith('settings.'))return await refresh(true);
   if(t.id==='linked')linked=t.checked;
   if(t.id==='active')active=+t.value;
   if(t.id==='bg')bg=t.checked;

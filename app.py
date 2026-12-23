@@ -191,7 +191,7 @@ def create_app(storage=None):
     def new():
         pid = uuid.uuid4().hex
         data = dict(subject="", groups=[], glucose=[], notes="", doppler={"fc": .005, "offset": 0},
-                    settings=dict(auto=True, cycle=1, gap=60, ogtt=True))
+                    settings=dict(auto=True, cycle=1, gap=engine.DEFAULT_GAP_SECONDS, ogtt=True))
         with g.db:
             g.db.execute("INSERT INTO projects VALUES (?,1,?,NULL,NULL)", (pid, encode(data)))
         return jsonify(detail(pid))

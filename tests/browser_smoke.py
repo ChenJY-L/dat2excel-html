@@ -42,18 +42,66 @@ def run():
                 {"name": name, "mimeType": "application/octet-stream", "buffer": data}
                 for name, data in source().items()])
             page.get_by_text("替换整组 DAT").wait_for()
+            requests = []
+            page.on("request", lambda req: requests.append(req.url) if req.url.endswith("/preview") else None)
             click("ready")
             page.locator("#charts svg").first.wait_for()
             assert page.locator("#charts svg").count() == 3
-            handle = page.locator(".drag").nth(1)
+            boxes = page.locator("#charts .baseline-box")
+            anchors = page.locator("#charts .drag")
+            auto = page.locator('[data-path="settings.auto"]')
+            assert auto.is_checked() and page.locator('[data-path="settings.gap"]').input_value() == "10"
+            assert boxes.count() == anchors.count() == 6
+            page.get_by_text("处理与模板", exact=True).click()
+            auto.uncheck()
+            boxes.first.wait_for(state="detached")
+            assert anchors.count() == 3
+            auto.check()
+            boxes.nth(5).wait_for()
+            def drag_left(node, offset, distance):
+                node.scroll_into_view_if_needed()
+                rect = node.bounding_box()
+                x, y = rect["x"] + rect["width"]/2, rect["y"] + offset
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.mouse.move(x - distance, y, steps=5)
+                page.mouse.up()
+            drag_left(anchors.nth(1), 50, 250)
+            page.locator(".drag").filter(has_text="第 3 周期").first.wait_for()
+            page.wait_for_function("document.querySelector('[data-seg=\"0:1:target\"]').value==='12:02:00'")
+            assert page.locator('[data-seg="0:0:target"]').input_value() == "12:00:10"
+            divider = page.locator(".boundary").first
+            drag_left(divider, divider.bounding_box()["height"]-10, 90)
+            page.wait_for_function("document.querySelector('.boundary title').textContent.includes('12:01:')")
+            page.wait_for_function("document.querySelector('[data-seg=\"0:1:start\"]').value<'12:02:00'")
+            click("cut:0:1")
+            boxes.first.wait_for(state="detached")
+            handle = page.locator(".drag").first
             handle.scroll_into_view_if_needed()
-            line = handle.bounding_box()
-            page.mouse.move(line["x"] + 8, line["y"] + 50)
-            page.mouse.down()
-            page.mouse.move(line["x"] - 45, line["y"] + 50, steps=5)
-            page.mouse.up()
-            page.wait_for_function("document.querySelector('[data-seg=\"0:1:target\"]').value!='12:02:10'")
+            assert not boxes.count()
+            drag_left(handle, 50, 65)
+            page.locator(".drag").filter(has_text="第 1 周期").first.wait_for()
+            page.wait_for_function("document.querySelector('[data-seg=\"0:0:target\"]').value!='12:00:10'")
+            page.once("dialog", lambda dialog: dialog.accept("12:02:00"))
+            click("split")
+            boxes.nth(5).wait_for()
+            assert boxes.count() == anchors.count() == 6
+            a, b = [boxes.nth(i).locator("rect").evaluate("r=>[r.getBBox().x,r.getBBox().width]") for i in range(2)]
+            assert abs(a[0] + a[1] - b[0]) < 0.01
+            boxes.nth(1).click()
+            assert page.locator('[data-seg="0:1:target"]:focus').count() == 1
             page.get_by_text("已保存", exact=True).wait_for()
+            assert len(requests) == 1, requests
+            cached = page.evaluate("preview")
+            with page.expect_response(lambda response: response.url.endswith("/preview")) as response:
+                click("refresh")
+            assert cached == response.value.json()
+            print("Preview requests: 1 initial, 0 during edits; cached result matches server")
+            if "--preview-only" in sys.argv:
+                assert not errors, errors
+                browser.close()
+                print("Baseline preview smoke test passed")
+                return
             click("export")
             page.locator("#exportProgress").wait_for()
             assert page.locator('[data-cmd="export"]').is_disabled()
