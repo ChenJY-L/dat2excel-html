@@ -7,7 +7,7 @@ const check=(name,title,flag)=>`<label><input type="checkbox" id="${name}" ${fla
 const upload=(title,key,ext)=>`<label class="upload">${title}<input hidden type="file" accept=".${ext}" data-upload="${key}" ${ext==='dat'?'multiple':''}></label>`;
 const colors=['#09786e','#da641a','#5454bb','#c63876','#2375bc','#90723c'];
 let doc,p,step,preview=[],active=0,linked=true,raw=false,third=true,bg=true,limits=['',''];
-let probeCodes=[];
+let projectList=[];
 const sites=['小臂内侧','小臂外侧','小臂内侧皮包骨','小臂外侧皮包骨'];
 $('site-options').replaceChildren(...sites.map(site=>new Option(site,site)));
 let dirty=false,saving,timer,sequence=0,previewToken=0,exporting=false;
@@ -119,6 +119,7 @@ async function files(key,list){
 async function home(){
  await flush();previewToken++;
  const docs=await call(api);
+ projectList=docs;
  p=doc=null;preview=[];msg('');status('');$('actions').innerHTML=button('＋ 新建实验','new','primary');$('crumb').textContent='实验室';
  $('view').innerHTML=`<section class="center"><div class="row"><h1>实验项目</h1><span class="badge">${docs.length} 项</span><span class="grow"></span><input type="search" id="search" placeholder="搜索实验名称、受试者、测头编号或日期"></div>
  <div class="card scroll" id="list"></div></section>`;
@@ -131,7 +132,7 @@ async function home(){
  $('search').oninput=list;list();
 }
 async function openDoc(id){
- probeCodes=await call('/api/probes');
+ probeOptions(await call('/api/probes'));
  doc=id?await call(api+'/'+id):await call(api,'POST');p=doc.data;
  step=p.ready?2:id&&p.groups.length?1:0;active=0;preview=[];linked=true;raw=false;limits=['',''];
  msg('');status('已保存');render();if(step===2)await refresh();
@@ -139,18 +140,17 @@ async function openDoc(id){
 const groupName=i=>p.groups[i].legend||p.groups[i].probe||'测头 '+(i+1);
 function common(){
  return `<div class="grid">${field('受试者','subject')}${field('基础 TDC','tdc','number')}${field('收缩压','sbp','number')}${field('舒张压','dbp','number')}</div>
- <label>自由标注<textarea rows="4" data-path="notes" placeholder="记录实验事件与时间">${esc(p.notes)}</textarea></label>`;
+ <label>自由标注<textarea rows="5" data-path="notes" placeholder="10:00 开始测量&#10;10:05-10:15 加热&#10;备注：室温稳定">${esc(p.notes)}</textarea></label>
+ <small>每行一项。时间点画虚线，时间段画虚线框；无时间的文字写入备注框。图内标注按绘图模板显示。</small>`;
 }
 function filename(g){return [g.date||'日期',g.name,g.probe,g.site,g.fix,p.subject].map(x=>String(x||'').replace(/[<>:"/\\|?*]/g,'_').slice(0,28)).join('-')+'.xlsx'}
-function probeOptions(value){
- const codes=new Set(probeCodes);
- if(value)codes.add(value);
- return '<option value="">请选择编号</option>'+Array.from(codes,c=>`<option value="${esc(c)}" ${c===value?'selected':''}>${esc(c)}</option>`).join('');
+function probeOptions(codes){
+ $('probe-options').replaceChildren(...codes.map(code=>new Option(code,code)));
 }
 function probes(){
  return p.groups.map((g,i)=>`<div class="card"><div class="row"><h3>测头 ${i+1}</h3><span class="grow"></span>${button('移除','remove:'+i,'danger')}</div>
  <div class="grid">${field('实验名称',`groups.${i}.name`)}
- <label>测头编号<select style="display:block;width:100%" id="probe${i}" data-path="groups.${i}.probe">${probeOptions(g.probe)}</select></label>
+ <label>测头编号<input id="probe${i}" list="probe-options" data-path="groups.${i}.probe" value="${esc(g.probe)}" placeholder="选择或输入编号"></label>
  <label>测量部位<input list="site-options" data-path="groups.${i}.site" value="${esc(g.site)}" placeholder="选择或输入部位"></label>
  ${field('固定方式',`groups.${i}.fix`)}
  ${field('同步性图例',`groups.${i}.legend`)}<div style="align-self:end">${button('＋ 新增编号','probe:'+i)}</div></div>
@@ -302,15 +302,20 @@ async function command(cmd){
   const group=p.groups[i];
   const codes=await call('/api/probes','POST',{code});
   if(p?.groups[i]!==group)return;
-  probeCodes=codes;
+  probeOptions(codes);
   group.probe=code;
-  p.groups.forEach((g,k)=>{$('probe'+k).innerHTML=probeOptions(g.probe)});
+  $('probe'+i).value=code;
   $('filename'+i).textContent=filename(group);
   touch();if(step===2)draw();return;
  }
  case 'delete':{
-   const password=prompt('永久删除实验及其全部文件。请输入管理密码：');
-   if(password!==null){await call(api+'/'+arg,'DELETE',{password});await home()}return;
+   const item=projectList.find(x=>x.id===arg);
+   if(!item)return;
+   const name=item.groups.map(g=>g[0]).filter(Boolean).join(' / ')||'未命名实验';
+   const info=[item.date,item.subject].filter(Boolean).join(' · ');
+   if(!confirm(`确定删除实验「${name}」吗？\n${info}\n原始数据、测量记录和导出文件将一并删除，此操作无法撤销。`))return;
+   await call(api+'/'+arg,'DELETE',{confirmed:true,revision:item.revision});
+   return home();
  }
  case 'next':step=1;if(!p.groups.length)return command('add');render();return;
  case 'back':step=0;render();return;

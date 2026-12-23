@@ -1,6 +1,5 @@
 import io
 import json
-import os
 import shutil
 import unittest
 import uuid
@@ -127,11 +126,18 @@ class WebTests(unittest.TestCase):
         self.process("preview")
         self.doc["revision"] -= 1
         self.save(409)
-        with patch.dict(os.environ, DATA2EXCEL_ADMIN_PASSWORD="密码"):
-            for password, expected in [("", 403), ("错误", 403), ("密码", 200)]:
-                r = self.client.delete(self.url, json={"password": password}, headers=HEADERS)
-                self.assertEqual(r.status_code, expected)
+        revision = self.client.get("/api/projects").json[0]["revision"]
+        for flag in (False, None, "true", 1):
+            r = self.client.delete(self.url, json={"confirmed": flag, "revision": revision}, headers=HEADERS)
+            self.assertEqual(r.status_code, 400)
+        stale = {"confirmed": True, "revision": revision-1}
+        self.assertEqual(self.client.delete(self.url, json=stale, headers=HEADERS).status_code, 409)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+        confirmed = {"confirmed": True, "revision": revision}
+        self.assertEqual(self.client.delete(self.url, json=confirmed).status_code, 403)
+        self.assertEqual(self.client.delete(self.url, json=confirmed, headers=HEADERS).status_code, 200)
         self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertEqual(self.client.get(self.url + "/download/raw").status_code, 404)
 
     def test_shared_probe_codes(self):
         for code in ["001", " 001 ", "OP2"]:

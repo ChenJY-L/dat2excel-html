@@ -1,5 +1,4 @@
 """Data2Excel shared laboratory workspace."""
-import hmac
 import io
 import json
 import math
@@ -136,7 +135,7 @@ def create_app(storage=None):
     def error(exc):
         from werkzeug.exceptions import HTTPException
         if isinstance(exc, HTTPException):
-            messages = {403: "未授权操作或管理密码错误", 404: "实验或文件不存在",
+            messages = {403: "未授权操作", 404: "实验或文件不存在",
                         409: "实验已有其他修改，请复制未保存内容后刷新页面",
                         413: "上传内容超过 256 MB"}
             return jsonify(error=messages.get(exc.code, "请求无效")), exc.code
@@ -181,7 +180,8 @@ def create_app(storage=None):
         docs = []
         for row in g.db.execute("SELECT * FROM projects ORDER BY rowid DESC"):
             p = json.loads(row["data"])
-            docs.append(dict(id=row["id"], subject=p.get("subject"), date=p.get("date"),
+            docs.append(dict(id=row["id"], revision=row["revision"],
+                             subject=p.get("subject"), date=p.get("date"),
                              groups=[[x.get("name"), x.get("probe")] for x in p["groups"]],
                              status="未完成" if not p.get("ready") else
                              "已导出" if row["revision"] == row["exported"] else "待导出"))
@@ -203,10 +203,12 @@ def create_app(storage=None):
 
     @app.delete("/api/projects/<pid>")
     def delete(pid):
-        secret = os.getenv("DATA2EXCEL_ADMIN_PASSWORD")
-        if not secret or not hmac.compare_digest(secret.encode(), request.json["password"].encode()):
-            abort(403)
+        data = request.get_json(silent=True)
+        check(isinstance(data, dict) and data.get("confirmed") is True, "请先确认删除实验")
+        check(type(data.get("revision")) is int, "请刷新实验列表后重新确认删除")
         with g.db:
+            g.db.execute("BEGIN IMMEDIATE")
+            read(pid, data["revision"])
             g.db.execute("DELETE FROM projects WHERE id=?", (pid,))
         return jsonify(ok=True)
 

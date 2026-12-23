@@ -418,7 +418,7 @@ def _normalize_annotation(key, raw):
         "bounds": bounds,
         "fill_color": fill_color,
         "font_name": str(raw.get("font_name") or "Times New Roman"),
-        "font_size": float(raw.get("font_size") or 40),
+        "font_size": float(raw.get("font_size") or (28 if kind == "remark" else 40)),
         "alignment": str(raw.get("alignment") or default_align).strip().lower(),
     }
 

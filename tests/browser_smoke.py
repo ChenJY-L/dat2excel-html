@@ -29,11 +29,14 @@ def run():
                 page.locator(f'[data-cmd="{cmd}"]').first.click()
             click("new")
             page.locator('[data-path="subject"]').fill("测试")
-            page.locator('[data-path="notes"]').fill("一\n二")
+            notes = "12:00:03 开始\n12:00:06-12:02:01 加热\n备注：室温稳定"
+            page.locator('[data-path="notes"]').fill(notes)
             click("next")
             page.once("dialog", lambda dialog: dialog.accept("001"))
             click("probe:0")
             page.wait_for_function("document.querySelector('#probe0').value==='001'")
+            assert page.locator("#probe-options option[value='75M24']").count() == 1
+            page.locator("#probe0").fill("001-A")
             page.locator('[data-path="groups.0.name"]').fill("光谱")
             page.locator('[data-upload]').set_input_files([
                 {"name": name, "mimeType": "application/octet-stream", "buffer": data}
@@ -65,8 +68,8 @@ def run():
             page.reload()
             page.locator('[data-cmd^="open:"]').first.click()
             page.locator("#charts svg").first.wait_for()
-            assert page.locator('[data-path="notes"]').input_value() == "一\n二"
-            assert page.locator("#probe0").input_value() == "001"
+            assert page.locator('[data-path="notes"]').input_value() == notes
+            assert page.locator("#probe0").input_value() == "001-A"
             assert page.locator('[data-seg="0:1:target"]').input_value() != "12:02:10"
             assert not errors, errors
             browser.close()

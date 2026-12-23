@@ -1,5 +1,6 @@
 """Build the desktop data2excel chart plan against the web workbook's actual columns."""
 import copy
+import math
 import re
 import threading
 from contextlib import contextmanager
@@ -16,7 +17,7 @@ def prepare(template):
         chart.setdefault("title", str(chart.get("source", "")))
         chart.setdefault("bounds", dict(left=400, top=400 + 400*i, width=700, height=400))
     config.validate_chart_config(template)
-    template["charts"] = [item for item in config.build_chart_plan(template, False, True)
+    template["charts"] = [item for item in config.build_chart_plan(template, False, True, info_default=True)
                           if item["source"] != "0"]
     if not 1 <= len(template["charts"]) <= 120:
         raise ValueError("绘图模板展开后须包含 1–120 张启用的图表")
@@ -62,6 +63,49 @@ def _overlay(item):
     return f"{prefix} {item['wavelength']}"
 
 
+_CLOCK = r"(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?"
+_WHEN = rf"(?P<start>{_CLOCK})(?:\s*[-~～—–至]\s*(?P<end>{_CLOCK}))?"
+_FIRST = re.compile(rf"{_WHEN}(?:\s*:\s*|\s+)(?P<activity>.+)")
+_LAST = re.compile(rf"(?P<activity>.+?)(?:\s*:\s*|\s+){_WHEN}")
+
+
+def _parse_notes(notes, times):
+    """Split plot events from remarks; the original text stays in 实验信息."""
+    def clock(value):
+        h, m, *seconds = map(int, value.split(":"))
+        return (3600*h + 60*m + (seconds[0] if seconds else 0)) / 86400
+
+    events, remarks = [], []
+    measurements = False
+    midpoint = (times[0] + times[-1]) / 2
+    for original in notes.splitlines():
+        line = original.strip().replace("：", ":")
+        if not line or line.startswith("#"):
+            continue
+        if line.rstrip(":").strip("[] ") in ("血糖", "血糖值", "基准", "基准周期"):
+            measurements = True
+            continue
+        if line.startswith("备注"):
+            text = original.strip()[2:].lstrip("：: ")
+            if text:
+                remarks.append(text)
+            continue
+        if measurements:
+            continue
+        match = _FIRST.fullmatch(line) or _LAST.fullmatch(line)
+        if not match:
+            remarks.append(original)
+            continue
+        start = clock(match["start"])
+        end = clock(match["end"]) if match["end"] else start
+        if end < start:
+            end += 1
+        # Map clock times onto each probe's acquisition day, including midnight.
+        day = round(midpoint - (start + end) / 2)
+        events.append((start + day, end + day, match["activity"].strip()))
+    return events, "\n".join(remarks)
+
+
 def plan(template, data, project):
     temps = data["temps"]
     headers = ["时间", "周期", *temps]
@@ -101,8 +145,9 @@ def plan(template, data, project):
                 overlays.append((key, refs[key], item.get("color")))
         title = source if source in temps else "ΔAd" if source.startswith("Diff") else "ΔA"
         plots.append((cfg, primary, secondary, overlays, (min(x), max(x)), title))
+    events, remarks = _parse_notes(project.get("notes") or "", data["times"])
     return (SHEETS[4], plots, config.get_secondary_axis_presets(template),
-            config.get_annotations(template), project.get("notes", ""))
+            config.get_annotations(template), remarks, events)
 
 
 def sync_plan(sets, times):
@@ -119,7 +164,7 @@ def sync_plan(sets, times):
             primary.append((name, (x, ["同步性分析", 2, y, end, y]), None))
             secondary.append((name+" TC1", (x, ["同步性分析", 2, col+3, end, col+3]), None))
         plots.append((cfg, primary, secondary, [], (min(times), max(times)), title))
-    return "同步性分析", plots, [], [], ""
+    return "同步性分析", plots, [], [], "", []
 
 
 @contextmanager
@@ -163,7 +208,53 @@ def _add_series(api, wb, item, style, fmt, secondary=False):
     return series
 
 
-def _draw(wb, sheet, fmt, presets, plot):
+def _draw_events(api, fmt, cfg, events, primary_count):
+    """Desktop schedule convention: point = dashed line, interval = closed box."""
+    style = cfg["style"]
+    colors = style.get("annotation_colors") or config.DEFAULT_STYLE["annotation_colors"]
+    axis = api.Axes(2, 1)
+    low, high = axis.MinimumScale, axis.MaximumScale
+    axis.MinimumScale, axis.MaximumScale = low, high
+    for i, (start, end, text) in enumerate(events):
+        ratio = 0 if re.fullmatch(r"-?\d+(\.\d+)?", text) else float(style["annotation_box_ratio"])
+        pad = (high - low) * ratio
+        bottom, top = low + pad, high - pad
+        rounded = [math.ceil(v * 1000) / 1000 for v in (bottom, top)]
+        if rounded[0] < rounded[1] <= high:
+            bottom, top = rounded
+        if start == end:
+            x, y = [start, start], [bottom, top]
+            point = 2 if i % 2 == 0 else 1
+        else:
+            mid = (start + end) / 2
+            x = [start, start, mid, end, end, mid, start]
+            y = [bottom, top, top, top, bottom, bottom, bottom]
+            point = 3 if i % 2 == 0 else 6
+        color = fmt.hexColor2Int(colors[i % len(colors)])
+        series = api.SeriesCollection().NewSeries()
+        series.ChartType = 75  # xlXYScatterLinesNoMarkers
+        series.AxisGroup = 1
+        series.Name = f"_ANNOTATION_BOX_{i}"
+        series.XValues, series.Values = x, y
+        line = series.Format.Line
+        line.Weight = float(style["annotation_line_weight"])
+        line.DashStyle = 4
+        line.ForeColor.RGB = color
+        if cfg["show_exp_labels"]:
+            anchor = series.Points(point)
+            anchor.ApplyDataLabels()
+            label = anchor.DataLabel
+            label.Text = text
+            label.Font.Size = float(style["label_font_size"])
+            label.Font.Bold = True
+            label.Format.TextFrame2.TextRange.Font.Fill.ForeColor.RGB = color
+            label.Position = -4108  # xlLabelPositionCenter
+        if api.HasLegend:
+            # Excel places added primary series before the secondary group.
+            api.Legend.LegendEntries(primary_count + 1).Delete()
+
+
+def _draw(wb, sheet, fmt, presets, plot, events):
     cfg, primary, secondary, overlays, (lo, hi), default_title = plot
     chart = sheet.charts.add(**cfg["bounds"])
     chart.chart_type = "xy_scatter_lines"
@@ -195,6 +286,10 @@ def _draw(wb, sheet, fmt, presets, plot):
     fmt._configure_chart_appearance(api, cfg["title"], cfg["y_axis"]["title"] or default_title,
                                     -1 if secondary else 0, wb, SHEETS, 0,
                                     chart_cfg=cfg, default_ytitle=default_title)
+    if cfg["info"] and events:
+        if len(primary) + len(secondary) + len(overlays) + len(events) > 255:
+            raise ValueError("实验事件过多，图表系列总数不能超过 255")
+        _draw_events(api, fmt, cfg, events, len(primary))
     for ignored in cfg.get("ignore_series", []):
         api.FullSeriesCollection(int(ignored)).IsFiltered = True
     for item in overlays:
@@ -216,12 +311,14 @@ def _annotate(sheet, fmt, annotations, title, notes):
             box.Fill.ForeColor.RGB = fill
         if item["kind"] == "title":
             box.TextFrame2.VerticalAnchor = 3
+        # Assigning Text replaces the empty range. Reacquire it before styling.
+        box.TextFrame2.TextRange.Characters.Text = text
         area = box.TextFrame2.TextRange
-        area.Characters.Text = text
         area.ParagraphFormat.Alignment = config.ANNOTATION_ALIGNMENTS.get(item["alignment"], 2)
-        area.Characters.Font.Name = item["font_name"]
-        area.Characters.Font.Size = item["font_size"]
-        area.Characters.Font.Bold = 1
+        font = area.Font
+        font.Name = item["font_name"]
+        font.Size = item["font_size"]
+        font.Bold = -1
         box.Placement = 3
 
 
@@ -237,7 +334,7 @@ def render(jobs, progress=None):
         with _excel() as app:
             from excel_style import ExcelStyle
             fmt = ExcelStyle()
-            for index, (path, (target, plots, presets, annotations, notes), write_tables) in enumerate(jobs, 1):
+            for index, (path, (target, plots, presets, annotations, notes, events), write_tables) in enumerate(jobs, 1):
                 kind = "同步性分析" if target == "同步性分析" else f"测头 {index}"
                 prefix = f"工作簿 {index}/{len(jobs)} · {kind} · "
 
@@ -256,11 +353,14 @@ def render(jobs, progress=None):
                     fmt.set_office_theme_colors(wb)
                     sheet = wb.sheets[target]
                     sheet.activate()
+                    # Excel infers chart series from the active cell's current
+                    # region. Start outside the table, not in its A1 header.
+                    sheet.range((1, sheet.used_range.last_cell.column + 2)).select()
                     completed += 4
                     update(f"已绘制 0/{len(plots)} 张图")
                     for i, plot in enumerate(plots, 1):
                         stage = f"{target} 第 {i} 张图（{plot[0]['source']}）"
-                        _draw(wb, sheet, fmt, presets, plot)
+                        _draw(wb, sheet, fmt, presets, plot, events)
                         completed += 1
                         update(f"已绘制 {i}/{len(plots)} 张图")
                     stage = "写入图表标注"
@@ -278,6 +378,9 @@ def render(jobs, progress=None):
                         cell.select()
                         window.ScrollRow = cell.row
                         window.ScrollColumn = cell.column
+                    else:
+                        sheet.range("A1").select()
+                        window.ScrollColumn = 1
                     wb.save(str(path.resolve()))
                     completed += 2
                     update("已保存")
