@@ -15,7 +15,7 @@ from app import create_app
 
 def run():
     root = Path(__file__).resolve().parent / ("fixture-" + uuid.uuid4().hex)
-    server = make_server("127.0.0.1", 0, create_app(root))
+    server = make_server("127.0.0.1", 0, create_app(root), threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
@@ -52,7 +52,16 @@ def run():
             page.wait_for_function("document.querySelector('[data-seg=\"0:1:target\"]').value!='12:02:10'")
             page.get_by_text("已保存", exact=True).wait_for()
             click("export")
+            page.locator("#exportProgress").wait_for()
+            assert page.locator('[data-cmd="export"]').is_disabled()
+            page.wait_for_function("document.querySelector('#exportBar').value >= 20 || !document.querySelector('#error').hidden", timeout=60000)
+            assert page.locator("#error").is_hidden(), page.locator("#error").inner_text()
+            assert page.locator("#exportBar").evaluate("bar=>bar.value") < 100
+            page.wait_for_function("document.querySelector('#exportBar').value===100 || !document.querySelector('#error').hidden", timeout=120000)
+            assert page.locator("#error").is_hidden(), page.locator("#error").inner_text()
             page.get_by_text("全部工作簿 ZIP").wait_for()
+            assert page.locator("#exportPercent").inner_text() == "100%"
+            assert not page.locator('[data-cmd="export"]').is_disabled()
             page.reload()
             page.locator('[data-cmd^="open:"]').first.click()
             page.locator("#charts svg").first.wait_for()

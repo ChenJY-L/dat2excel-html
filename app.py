@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sqlite3
+import threading
 import sys
 import uuid
 import zipfile
@@ -90,6 +91,16 @@ def create_app(storage=None):
                     con.execute("INSERT OR IGNORE INTO probes VALUES (?)", (group["probe"],))
     con.close()
 
+    # Active requests only. The original POST remains authoritative for
+    # success/failure; polling never reports completion before the DB commit.
+    exports = {}
+    export_lock = threading.Lock()
+
+    @app.get("/api/projects/<pid>/progress/<token>")
+    def progress(pid, token):
+        with export_lock:
+            return jsonify(exports.get((pid, token)))
+
     @contextmanager
     def stage():
         path = root / uuid.uuid4().hex
@@ -109,6 +120,9 @@ def create_app(storage=None):
 
     @app.teardown_request
     def close(_):
+        if "export_key" in g:
+            with export_lock:
+                exports.pop(g.export_key, None)
         if "db" in g:
             g.db.close()
 
@@ -241,6 +255,20 @@ def create_app(storage=None):
         if action not in ("preview", "export"):
             abort(404)
         rev = int(request.json["revision"])
+        token = request.json.get("token") if action == "export" else None
+        if token:
+            check(re.fullmatch("[a-f0-9]{32}", token), "导出任务编号无效")
+            with export_lock:
+                if (pid, token) in exports:
+                    raise ValueError("导出任务已在运行")
+                g.export_key = (pid, token)
+                exports[g.export_key] = dict(percent=2, label="正在读取实验文件")
+
+        def report(percent, label):
+            if token:
+                with export_lock:
+                    exports[g.export_key] = dict(percent=int(percent), label=label)
+
         with stage() as folder:
             with g.db:
                 g.db.execute("BEGIN")
@@ -251,7 +279,9 @@ def create_app(storage=None):
                     (folder / key).mkdir(exist_ok=True)
                     (folder / key / name).write_bytes(content)
             results = []
-            for group in p["groups"]:
+            count = len(p["groups"])
+            for i, group in enumerate(p["groups"]):
+                report(4 + 10*i/count, f"计算测头 {i+1}/{count} 的吸光度")
                 source = folder / group["id"]
                 check(source.exists(), "请为每个测头上传 DAT")
                 results.append(engine.compute(source, p["settings"], group["segments"]))
@@ -267,9 +297,12 @@ def create_app(storage=None):
                 check(point["time"] and point["value"] != "", "请补全血糖时间和值或删除空行")
                 point["value"] = float(point["value"])
             if (folder / "doppler").exists():
+                report(14, "正在处理多普勒数据")
                 doppler.attach(next((folder / "doppler").iterdir()), p["doppler"], results)
             out = folder / "results"
-            names = exporter.export(p, results, out)
+            report(16, "正在解析绘图模板")
+            names = exporter.export(p, results, out, progress=report)
+            report(98, "正在保存导出结果")
             with g.db:
                 g.db.execute("BEGIN IMMEDIATE")
                 current = read(pid)

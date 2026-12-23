@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from openpyxl import load_workbook
+from test_exporter import desktop, inspect_book
 
 from app import create_app
 
@@ -58,7 +58,29 @@ class WebTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         return r.data
 
+    def test_live_progress_is_scoped_and_removed_after_failure(self):
+        self.save(**{KEY: upload(source())})
+        token = uuid.uuid4().hex
+        endpoint = self.url + "/progress/" + token
+        observer = self.client.application.test_client()
+
+        def fail(project, results, out, progress):
+            progress(45, "已绘制 8/24 张图")
+            self.assertEqual(observer.get(endpoint).json,
+                             {"percent": 45, "label": "已绘制 8/24 张图"})
+            self.assertIsNone(observer.get(endpoint + "0").json)
+            raise ValueError("导出失败")
+
+        with patch("app.exporter.export", side_effect=fail):
+            response = self.client.post(self.url + "/export", headers=HEADERS,
+                                        json={"revision": self.doc["revision"], "token": token})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["error"], "导出失败")
+        self.assertIsNone(observer.get(endpoint).json)
+
+    @desktop
     def test_snapshot_and_restart(self):
+        self.p["template"] = {"charts": [{"source": "Diff35"}]}
         second = "b" * 32
         self.p["groups"].append(dict(id=second, name="B", segments=[], legend="二"))
         self.p["glucose"] = [{"time": "12:00:03", "value": 4.7}]
@@ -87,9 +109,11 @@ class WebTests(unittest.TestCase):
         self.assertEqual(len(zipdata.namelist()), 3)
         for name in zipdata.namelist():
             self.assertEqual(zipdata.read(name), self.fetch("file?name=" + name))
-        wb = load_workbook(io.BytesIO(zipdata.read("同步性分析.xlsx")), data_only=True)
-        self.assertEqual(len(wb.active._charts), 2)
-        self.assertAlmostEqual(wb.active["H6"].value, edited[1]["series"][2][3])
+        path = self.root / "sync.xlsx"
+        path.write_bytes(zipdata.read("同步性分析.xlsx"))
+        with inspect_book(path) as wb:
+            self.assertEqual(len(wb.sheets[0].charts), 2)
+            self.assertAlmostEqual(wb.sheets[0]["H6"].value, edited[1]["series"][2][3])
         self.p["template"] = {"charts": "invalid"}
         self.save()
         self.process("export", 400)
@@ -122,13 +146,17 @@ class WebTests(unittest.TestCase):
                               ["001", "OP2", "旧测头", "75M24", "75M25", "75M34",
                                "75M22", "75M31", "75M33"])
 
+    @desktop
     def test_doppler(self):
+        self.p["template"] = {"charts": [{"source": "Diff35"}]}
         txt = b"Elapsed Time\tFlux\n00:00:00\t1\n00:00:10\t3\n00:00:20\t5\n"
         self.save(**{KEY: upload(source()), "doppler": upload({"test.txt": txt})})
         self.assertIn("起点", self.process("export", 400)["error"])
         self.p["doppler"].update(start="2026-05-03 12:00:00", raw=True)
         self.save()
         name = self.process("export")["files"]["results"][0]
-        wb = load_workbook(io.BytesIO(self.fetch("file?name=" + name)), data_only=True)
-        self.assertAlmostEqual(wb["多普勒"]["C3"].value, 3)
-        self.assertIsNone(wb["多普勒"]["B4"].value)
+        path = self.root / "doppler.xlsx"
+        path.write_bytes(self.fetch("file?name=" + name))
+        with inspect_book(path) as wb:
+            self.assertAlmostEqual(wb.sheets["多普勒"]["C3"].value, 3)
+            self.assertIsNone(wb.sheets["多普勒"]["B4"].value)

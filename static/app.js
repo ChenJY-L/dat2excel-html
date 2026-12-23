@@ -31,6 +31,56 @@ function field(title,path,type='text'){
  return `<label>${title}<input type="${type}" data-path="${path}" value="${esc(value)}" ${type==='time'?'step="1"':type==='number'?'step="any"':''}></label>`;
 }
 function status(text,failed=false){$('state').textContent=text;$('retry').hidden=!failed}
+let dismissExport;
+function showProgress(percent,label,failed=false){
+ clearTimeout(dismissExport);
+ $('exportProgress').hidden=false;
+ $('exportProgress').classList.toggle('failed',failed);
+ $('exportLabel').textContent=label;
+ $('exportBar').value=percent;
+ $('exportPercent').textContent=percent+'%';
+}
+function exportButton(){
+ const btn=document.querySelector('[data-cmd=export]');
+ if(btn){btn.disabled=!!exporting;btn.textContent=exporting?'导出中…':'确认基准并导出'}
+}
+async function exportExcel(){
+ if(exporting)return;
+ const token=uid(),id=doc.id,base=url();
+ exporting=token;
+ exportButton();
+ showProgress(0,'正在保存实验设置');
+ let pollTimer;
+ async function poll(){
+  try{
+   const state=await call(base+'/progress/'+token);
+   if(exporting===token&&state)showProgress(state.percent,state.label);
+  }catch{/* Progress is optional; the export request reports errors. */}
+  if(exporting===token)pollTimer=setTimeout(poll,600);
+ }
+ try{
+  await flush();
+  if(doc?.id!==id)throw Error('已离开实验，未开始导出');
+  showProgress(1,'正在读取实验文件');
+  pollTimer=setTimeout(poll,350);
+  const next=await call(base+'/export','POST',{revision:doc.revision,token});
+  if(doc?.id===id){
+   doc.files.results=next.files.results;doc.exported=next.exported;doc.stamp=next.stamp;
+   downloads();
+   const panel=$('downloads')?.closest('details');
+   if(panel)panel.open=true;
+  }
+  showProgress(100,'导出完成 · '+next.files.results.length+' 份工作簿可下载');
+ }catch(e){
+  showProgress($('exportBar').value,'导出失败',true);
+  throw e;
+ }finally{
+  exporting=false;
+  clearTimeout(pollTimer);
+  exportButton();
+  dismissExport=setTimeout(()=>$('exportProgress').hidden=true,4500);
+ }
+}
 function touch(){
  dirty=true;sequence++;clearTimeout(timer);status('等待保存');
  timer=setTimeout(()=>flush().catch(msg),550);
@@ -129,6 +179,7 @@ function downloads(){
 function render(){
  $('crumb').textContent=step===2?`${p.date} · ${p.subject||'实验工作台'}`:'新建实验';
  $('actions').innerHTML=step===2?button('确认基准并导出','export','primary'):button('返回首页','home');
+ exportButton();
  if(step<2){
  $('view').innerHTML=`<section class="center wizard"><small>步骤 ${step+1} / 2</small><h1>${step?'上传并核对各组 DAT':'填写实验公共信息'}</h1>
  ${step?probes():`<div class="card">${common()}<p class="muted">实验日期从光谱文件名识别，测量记录可稍后补充。</p></div>`}
@@ -292,15 +343,7 @@ async function command(cmd){
  case 'cut':edit(i,+num,'delete');table();return refresh();
  case 'retry':await flush();if(step===2)await refresh();return;
  case 'refresh':return refresh();
- case 'export':{
-  if(exporting)return;
-  exporting=true;const btn=document.querySelector('[data-cmd=export]');btn.disabled=true;btn.textContent='生成中…';
-  try{
-   await flush();
-   const id=doc.id,next=await call(url()+'/export','POST',{revision:doc.revision});
-   if(doc?.id===id){doc.files.results=next.files.results;doc.exported=next.exported;doc.stamp=next.stamp;downloads()}
-  }finally{exporting=false;btn.disabled=false;btn.textContent='确认基准并导出'}
- }
+ case 'export':return exportExcel();
  }
 }
 document.addEventListener('click',e=>{

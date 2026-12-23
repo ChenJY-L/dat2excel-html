@@ -1,0 +1,289 @@
+"""Build the desktop data2excel chart plan against the web workbook's actual columns."""
+import copy
+import re
+import threading
+from contextlib import contextmanager
+
+import chart_config as config
+from exporter import SHEETS
+
+_EXCEL_LOCK = threading.Lock()
+
+
+def prepare(template):
+    template = copy.deepcopy(template)
+    for i, chart in enumerate(template["charts"]):
+        chart.setdefault("title", str(chart.get("source", "")))
+        chart.setdefault("bounds", dict(left=400, top=400 + 400*i, width=700, height=400))
+    config.validate_chart_config(template)
+    template["charts"] = [item for item in config.build_chart_plan(template, False, True)
+                          if item["source"] != "0"]
+    if not 1 <= len(template["charts"]) <= 120:
+        raise ValueError("绘图模板展开后须包含 1–120 张启用的图表")
+    return template
+
+
+def _sources(source, refs):
+    if re.fullmatch(r"\d{4}", source):
+        return [k for k in refs if k.startswith("Ring") and k.endswith(" " + source)], refs
+    if re.fullmatch(r"Diff\d{4}", source):
+        return [k for k in refs if k.startswith("Diff") and k.endswith(" " + source[4:])], refs
+    source = source.replace("Ring-", "Ring")
+    match = re.fullmatch(r"(Diff|Ring)\d{1,2}", source)
+    if match:
+        return [k for k in refs if k.startswith(source + " ") and re.search(r" \d{4}$", k)], refs
+    m = re.fullmatch(r"Diff(\d{4})-Diff(\d{4})(-kDiff1219)?", source)
+    if m:
+        tail = " (-3×1219)" if m[3] else ""
+        return [k for k in refs if k.endswith(f" {m[1]}-{m[2]}{tail}")], refs
+    return ([source] if source in refs else []), refs
+
+
+def _keys(source, refs):
+    # data2excel._create_individual_charts uses different pair orders for
+    # single wavelengths and wavelength differences. Never rely on DAT order.
+    if re.fullmatch(r"Diff\d{4}", source):
+        keys = [f"Diff{pair} {source[4:]}" for pair in ("12", "23", "34", "45", "35")]
+    elif re.fullmatch(r"\d{4}-[1-5]", source):
+        keys = [f"Ring{source[-1]} {source[:4]}"]
+    else:
+        keys, _ = _sources(source, refs)
+        if source.startswith("Diff") and "-Diff" in source:
+            by_pair = {k.split()[0]: k for k in keys}
+            keys = [by_pair[p] for p in ("Diff12", "Diff23", "Diff34", "Diff35", "Diff45")
+                    if p in by_pair]
+    return [k for k in keys if k in refs]
+
+
+def _overlay(item):
+    target = str(item.get("target_id", "")).strip()
+    ring = re.fullmatch(r"(?:Ring-?|Ch)?([1-5])环?", target, re.I)
+    prefix = "Ring" + ring[1] if ring else target.capitalize()
+    return f"{prefix} {item['wavelength']}"
+
+
+def plan(template, data, project):
+    temps = data["temps"]
+    headers = ["时间", "周期", *temps]
+    refs = {**data["refs"], **data["temp_refs"], **data["glucose_refs"]}
+    plots = []
+    for cfg in template["charts"]:
+        source = cfg["source"]
+        if source.isdigit() and 3 <= int(source) <= len(headers):
+            source = headers[int(source)-1]
+        keys = _keys(source, refs)
+        if not keys:
+            raise ValueError(f"绘图模板没有可用系列：{source}")
+        primary = [(k, refs[k], None) for k in keys]
+        secondary = []
+        alt = cfg["secondary_axis"]
+        value = config.resolve_secondary_axis_value(alt, headers, len(headers))
+        x = data["times"]
+        if isinstance(value, list):
+            for target in value:
+                key = re.sub(r"^(Diff\d{2}|Ring\d)[- ]?(\d{4})$", r"\1 \2", target)
+                if key not in refs:
+                    raise ValueError(f"无法识别光谱副轴：{target}")
+                secondary.append((key, refs[key], alt.get("color")))
+        elif alt["source"] == "glucose" or (alt.get("_legacy_temp") and int(value) > len(headers)):
+            if data["glucose"] and project.get("settings", {}).get("ogtt", True):
+                secondary.append(("血糖", refs["血糖"], alt.get("color")))
+                x = x + [t for t, _ in data["glucose"]]
+        elif 3 <= int(value) <= len(headers):
+            key = headers[int(value)-1]
+            secondary.append((key, refs[key], alt.get("color")))
+        overlays = []
+        for item in cfg.get("extra_series", []):
+            if item.get("enabled", True):
+                key = _overlay(item)
+                if key not in refs:
+                    raise ValueError(f"无法添加额外系列：{key}")
+                overlays.append((key, refs[key], item.get("color")))
+        title = source if source in temps else "ΔAd" if source.startswith("Diff") else "ΔA"
+        plots.append((cfg, primary, secondary, overlays, (min(x), max(x)), title))
+    return (SHEETS[4], plots, config.get_secondary_axis_presets(template),
+            config.get_annotations(template), project.get("notes", ""))
+
+
+def sync_plan(sets, times):
+    plots = []
+    for index, title in enumerate(("Diff35 1050", "Diff35 1550-1050")):
+        bounds = dict(left=(len(sets)*5+1)*48, top=30+index*340, width=600, height=320)
+        item = dict(title=title, source=title, bounds=bounds,
+                    secondary_axis=dict(source="temperature", title="TC1实际温度"))
+        cfg = config.build_chart_plan({"charts": [item]}, False, True)[0]
+        primary, secondary = [], []
+        for name, col, end in sets:
+            x = ["同步性分析", 2, col, end, col]
+            y = col + 1 + index
+            primary.append((name, (x, ["同步性分析", 2, y, end, y]), None))
+            secondary.append((name+" TC1", (x, ["同步性分析", 2, col+3, end, col+3]), None))
+        plots.append((cfg, primary, secondary, [], (min(times), max(times)), title))
+    return "同步性分析", plots, [], [], ""
+
+
+@contextmanager
+def _excel():
+    try:
+        import xlwings as xw
+    except ImportError as exc:
+        raise ValueError("绘图需要 Windows 桌面 Excel 和 xlwings，请安装 requirements.txt") from exc
+    # xlwings initializes COM on the calling thread. Never attach to a user's instance.
+    with _EXCEL_LOCK, xw.App(visible=False, add_book=False) as app:
+        app.display_alerts = False
+        app.screen_updating = False
+        app.api.EnableEvents = False
+        app.api.AutomationSecurity = 3
+        yield app
+
+
+def _range(wb, reference):
+    name, r1, c1, r2, c2 = reference
+    return wb.sheets[name].range((r1+1, c1+1), (r2+1, c2+1)).api
+
+
+def _add_series(api, wb, item, style, fmt, secondary=False):
+    name, (x, y), color = item
+    series = api.SeriesCollection().NewSeries()
+    series.ChartType = 74  # xlXYScatterLines on both the primary and secondary axes
+    series.Name = str(name).replace("!", "！").replace("=", "＝")
+    series.XValues = _range(wb, x)
+    series.Values = _range(wb, y)
+    if secondary:
+        series.AxisGroup = 2
+    series.MarkerStyle = int(style["marker_style"])
+    if int(style["marker_style"]) != -4142:
+        series.MarkerSize = int(style["marker_size"])
+    series.Format.Line.Weight = float(style["line_weight"])
+    rgb = fmt._safe_hex_to_int(color)
+    if rgb is not None:
+        series.Format.Line.ForeColor.RGB = rgb
+        series.MarkerBackgroundColor = rgb
+        series.MarkerForegroundColor = rgb
+    return series
+
+
+def _draw(wb, sheet, fmt, presets, plot):
+    cfg, primary, secondary, overlays, (lo, hi), default_title = plot
+    chart = sheet.charts.add(**cfg["bounds"])
+    chart.chart_type = "xy_scatter_lines"
+    obj, api = chart.api
+    obj.Placement = 3  # xlFreeFloating
+    while api.SeriesCollection().Count:
+        api.SeriesCollection(1).Delete()
+    style = cfg["style"]
+    for item in primary:
+        _add_series(api, wb, item, style, fmt)
+    for item in secondary:
+        series = _add_series(api, wb, item, style, fmt, True)
+    if secondary:
+        alt = cfg["secondary_axis"]
+        name = secondary[0][0] if len(secondary) == 1 else "ΔAd"
+        alt["title"] = alt.get("title") or name
+        scale = config.resolve_axis_scale(alt.get("scale"), name, series.Values, presets)
+        fmt._apply_axis_scale(api.Axes(2, 2), scale, alt.get("major_unit"), alt.get("minor_unit"),
+                              alt.get("reverse"), alt.get("number_format"))
+    api.HasLegend = cfg["legend"]["show"]
+    if api.HasLegend:
+        api.Legend.Position = config.resolve_legend_position(cfg["legend"]["position"])
+    x = cfg["x_axis"]
+    scale = config.resolve_axis_scale(x["scale"])
+    pad = (hi-lo)*x["padding_ratio"] if hi > lo else 1/86400
+    axis = api.Axes(1)
+    axis.MinimumScale = lo-pad if scale["min"] is None else scale["min"]
+    axis.MaximumScale = hi+pad if scale["max"] is None else scale["max"]
+    fmt._configure_chart_appearance(api, cfg["title"], cfg["y_axis"]["title"] or default_title,
+                                    -1 if secondary else 0, wb, SHEETS, 0,
+                                    chart_cfg=cfg, default_ytitle=default_title)
+    for ignored in cfg.get("ignore_series", []):
+        api.FullSeriesCollection(int(ignored)).IsFiltered = True
+    for item in overlays:
+        _add_series(api, wb, item, style, fmt)
+
+
+def _annotate(sheet, fmt, annotations, title, notes):
+    for item in annotations:
+        text = item["text"]
+        if not text and item["kind"] == "title":
+            text = title
+        elif not text and item["kind"] == "remark" and notes:
+            text = "备注:\n" + notes
+        if not text:
+            continue
+        box = sheet.shapes.api.AddTextbox(1, *config.get_bounds(item))
+        fill = fmt._safe_hex_to_int(item["fill_color"])
+        if fill is not None:
+            box.Fill.ForeColor.RGB = fill
+        if item["kind"] == "title":
+            box.TextFrame2.VerticalAnchor = 3
+        area = box.TextFrame2.TextRange
+        area.Characters.Text = text
+        area.ParagraphFormat.Alignment = config.ANNOTATION_ALIGNMENTS.get(item["alignment"], 2)
+        area.Characters.Font.Name = item["font_name"]
+        area.Characters.Font.Size = item["font_size"]
+        area.Characters.Font.Bold = 1
+        box.Placement = 3
+
+
+def render(jobs, progress=None):
+    report = progress or (lambda percent, label: None)
+    # Each workbook has a table-writing and a saving phase, plus its actual
+    # number of JSON charts. Reserve the final few percent for persistence.
+    total = sum(6 + len(job[1][1]) for job in jobs)
+    completed = 0
+    stage = "启动桌面 Excel"
+    try:
+        report(18, "等待 Excel 空闲并启动")
+        with _excel() as app:
+            from excel_style import ExcelStyle
+            fmt = ExcelStyle()
+            for index, (path, (target, plots, presets, annotations, notes), write_tables) in enumerate(jobs, 1):
+                kind = "同步性分析" if target == "同步性分析" else f"测头 {index}"
+                prefix = f"工作簿 {index}/{len(jobs)} · {kind} · "
+
+                def update(label):
+                    report(20 + 76*completed/total, prefix + label)
+
+                stage = "新建工作簿"
+                update("写入数据表和公式")
+                wb = app.books.add()
+                try:
+                    stage = "写入数据表和公式"
+                    while len(wb.sheets) > 1:
+                        wb.sheets[-1].delete()
+                    write_tables(wb)
+                    app.calculate()
+                    fmt.set_office_theme_colors(wb)
+                    sheet = wb.sheets[target]
+                    sheet.activate()
+                    completed += 4
+                    update(f"已绘制 0/{len(plots)} 张图")
+                    for i, plot in enumerate(plots, 1):
+                        stage = f"{target} 第 {i} 张图（{plot[0]['source']}）"
+                        _draw(wb, sheet, fmt, presets, plot)
+                        completed += 1
+                        update(f"已绘制 {i}/{len(plots)} 张图")
+                    stage = "写入图表标注"
+                    _annotate(sheet, fmt, annotations, path.stem, notes)
+                    if len(sheet.charts) != len(plots):
+                        raise ValueError("Excel 生成的图表数量不符")
+                    stage = "保存工作簿"
+                    update("保存工作簿")
+                    window = wb.api.Windows(1)
+                    window.Zoom = 55
+                    if target == SHEETS[4]:
+                        bounds = [plot[0]["bounds"] for plot in plots] + [a["bounds"] for a in annotations]
+                        cell = sheet.range((1 + int(min(b["top"] for b in bounds)//15),
+                                            1 + int(min(b["left"] for b in bounds)//90)))
+                        cell.select()
+                        window.ScrollRow = cell.row
+                        window.ScrollColumn = cell.column
+                    wb.save(str(path.resolve()))
+                    completed += 2
+                    update("已保存")
+                finally:
+                    wb.close()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"xlwings 绘图失败：{stage}。请确认本机 Excel 可正常启动。{exc}") from exc

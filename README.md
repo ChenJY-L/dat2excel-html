@@ -1,6 +1,6 @@
 # Data2Excel 网页版
 
-在浏览器里按测头管理实验，用 Python 计算吸光度、核对基准并生成原生 Excel 图表。无需 Windows Excel、Node 或外部 CDN。需求见 [规格说明](html-data2excel-spec.md)。
+在浏览器里按测头管理实验，用 Python 计算吸光度、核对基准并生成原生 Excel 图表。Windows 使用 xlwings 驱动服务所在电脑的桌面 Excel；浏览器端无需安装 Office。需求见 [规格说明](html-data2excel-spec.md)。
 
 ## 本机运行（PowerShell，Python 3.9+）
 
@@ -20,6 +20,14 @@ python -m venv .venv
 - 多普勒 TXT 支持 moorVMS-PC 的 Elapsed Time 与 Actual Time and Date；未识别起点时填写完整日期时间。默认因果低通 0.005 Hz，线性插值到各测头温度表的周期时间，覆盖范围外留空。解析和滤波代码改编自本地 doppler_interp.py 1.1.0。
 - 修改后等待“已保存”。如有冲突请复制未保存内容并刷新，避免覆盖另一浏览器的修改。确认导出后在左侧下载单份、全部结果或原始 ZIP。导出期间可继续编辑，结果与发起时的版本关联。每次成功替换上一批结果，失败保留旧结果。
 
+## 绘图驱动
+
+导出时页面顶部显示计算、表格写入、逐张绘图和保存进度。百分比按处理阶段和图表数量加权，保存结果成功才显示 100%。进度查询使用进程内任务状态，部署时请使用单进程多线程服务，以便在导出期间响应查询。
+
+导出仅使用 xlwings 驱动 Windows 桌面 Excel，需要在已登录的 Windows 桌面会话运行 Python，且 Excel 已激活、可正常启动。每次导出使用一个独立的隐藏 Excel 实例，进程内串行绘图。不要在无交互的 Windows 服务中运行此模式。启动 Excel 或绘图失败时会保留上一次成功结果，没有其他导出驱动。
+
+从创建工作簿、写入各表数据与公式、设置格式，到绘图和最终保存，均由 xlwings 完成。复用 data2excel 的 JSON 解析和 Excel 样式逻辑，在“差分吸光度”表上创建可编辑的 XY 散点连线图，按模板设置位置、图例、坐标轴、标记和文本框。单波长差分图按 12、23、34、45、35 排列，波长差图按 12、23、34、35、45 排列。血糖副轴独立引用“血糖”表的实测时间和值，备注框使用自由标注。同步性工作簿的两张图也由 Excel 创建。
+
 ## 存储与部署边界
 
 默认存储在 `instance/projects.sqlite3`，可通过 `DATA2EXCEL_HOME` 设置目录。原件、当前实验配置、最新成功工作簿均存入 SQLite。备份时停服后复制数据库，恢复时停服替换。处理临时文件位于同一目录的随机子目录。请限制目录访问权限并预留磁盘空间。
@@ -30,10 +38,13 @@ python -m venv .venv
 
 ```powershell
 python -m unittest discover -s tests
+# Windows 桌面 Excel 集成测试（可选）
+$env:TEST_DESKTOP_EXCEL='1'
+python -m unittest discover -s tests
 # 可选浏览器测试
 python -m pip install playwright
 python -m playwright install chromium
 python tests/browser_smoke.py
 ```
 
-测试使用合成 DAT 和 TXT，不含受试者数据。默认模板来自本地双测头 JSON；自定义模板支持 charts 中的单环、环对、波长差、温度及血糖副轴等，未识别的数据源会跳过，不启用 classic_charts。尚需用相同输入和旧版工作簿核对实际仪器格式、异常值、工作表布局、公式、备注框与桌面 Excel 显示。跨午夜的多组测量及血糖对齐尚未验收。
+测试使用合成 DAT 和 TXT，不含受试者数据。尚需用相同输入和旧版工作簿核对实际仪器格式、异常值、工作表布局、公式、备注框与桌面 Excel 显示。跨午夜的多组测量及血糖对齐尚未验收。

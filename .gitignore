@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .deps/
 .venv/
+.idea/
 instance/
 tmp*/
 tests/fixture-*/

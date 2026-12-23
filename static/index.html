@@ -8,7 +8,11 @@
 </head>
 <body>
 <header><button id="home"><b>▥</b> Data2Excel</button><span id="crumb">实验室</span>
-<div class="grow"></div><span id="state"></span><button id="retry" hidden>重试保存</button><div id="actions"></div></header>
+<div class="grow"></div><span id="state"></span><button id="retry" hidden>重试保存</button><div id="actions"></div>
+<div id="exportProgress" hidden>
+ <div class="row"><span id="exportLabel" role="status"></span><span class="grow"></span><b id="exportPercent"></b></div>
+ <progress id="exportBar" aria-label="导出进度" max="100" value="0"></progress>
+</div></header>
 <div id="error" role="alert" hidden></div>
 <main id="view"></main>
 <datalist id="site-options"></datalist>
