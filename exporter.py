@@ -278,7 +278,7 @@ def export(project, results, folder, progress=None):
     if len(groups) > 1:
         name = "同步性分析.xlsx"
         sets, times, writer = _sync(groups, results)
-        jobs.append((folder / name, excel_plot.sync_plan(sets, times), writer))
+        jobs.append((folder / name, excel_plot.sync_plan(sets, times, project.get("notes") or ""), writer))
         names.append(name)
     excel_plot.render(jobs, progress=progress)
     return names

@@ -145,7 +145,7 @@ function common(){
  ${legacy.length?'<small>历史基础值（未记录时间）</small><div class="grid">'+legacy.map(([label,k])=>field(label,k,'number')).join('')+'</div>':''}
  <div class="grid">${field('体感温度','feltTemperature','text','例如 偏热')}${field('特殊情况','specialNotes')}</div>
  <label>自由标注<textarea rows="5" data-path="notes" placeholder="10:00 开始测量&#10;10:05-10:15 加热&#10;备注：室温稳定">${esc(p.notes)}</textarea></label>
- <small>每行一项。时间点画虚线，时间段画虚线框；无时间的文字写入备注框。图内标注按绘图模板显示。</small>`;
+ <small>每行一项。时间点画虚线，时间段画虚线框；无时间的文字写入备注框。所有 Excel 图表均显示虚线，活动文字按绘图模板显示。</small>`;
 }
 function filename(g){return [g.date||'日期',g.name,g.probe,g.site,g.fix,p.subject].map(x=>String(x||'').replace(/[<>:"/\\|?*]/g,'_').slice(0,28)).join('-')+'.xlsx'}
 function probeOptions(codes){

@@ -22,6 +22,8 @@ def prepare(template):
     if not 1 <= len(template["charts"]) <= 120:
         raise ValueError("绘图模板展开后须包含 1–120 张启用的图表")
     for chart in template["charts"]:
+        # Legacy templates required both switches for visible activity text.
+        chart["show_exp_labels"] = chart["info"] and chart["show_exp_labels"]
         source = chart["source"]
         if source not in ("WeightedDiff", "Doppler", "Vitals"):
             continue
@@ -141,6 +143,9 @@ def plan(template, data, project):
                     x.extend(times)
             if primary:
                 title = "心率 (bpm) / 舒张压 (mmHg)" if source == "Vitals" else "多普勒"
+                if source == "Vitals":
+                    # Sparse manual readings must not crop the experiment timeline.
+                    x.extend(data["times"])
                 plots.append((cfg, primary, secondary, [], (min(x), max(x)), title))
             continue
         if source.isdigit() and 3 <= int(source) <= len(headers):
@@ -197,7 +202,7 @@ def plan(template, data, project):
             config.get_annotations(template), remarks, events)
 
 
-def sync_plan(sets, times):
+def sync_plan(sets, times, notes=""):
     plots = []
     for index, title in enumerate(("Diff35 1050", "Diff35 1550-1050")):
         bounds = dict(left=(len(sets)*5+1)*48, top=30+index*340, width=600, height=320)
@@ -211,7 +216,8 @@ def sync_plan(sets, times):
             primary.append((name, (x, ["同步性分析", 2, y, end, y]), None))
             secondary.append((name+" TC1", (x, ["同步性分析", 2, col+3, end, col+3]), None))
         plots.append((cfg, primary, secondary, [], (min(times), max(times)), title))
-    return "同步性分析", plots, [], [], "", []
+    events, _ = _parse_notes(notes, [min(times), max(times)]) if times else ([], "")
+    return "同步性分析", plots, [], [], "", events
 
 
 @contextmanager
@@ -333,7 +339,7 @@ def _draw(wb, sheet, fmt, presets, plot, events):
     fmt._configure_chart_appearance(api, cfg["title"], cfg["y_axis"]["title"] or default_title,
                                     -1 if secondary else 0, wb, SHEETS, 0,
                                     chart_cfg=cfg, default_ytitle=default_title)
-    if cfg["info"] and events:
+    if events:
         if len(primary) + len(secondary) + len(overlays) + len(events) > 255:
             raise ValueError("实验事件过多，图表系列总数不能超过 255")
         _draw_events(api, fmt, cfg, events, len(primary))

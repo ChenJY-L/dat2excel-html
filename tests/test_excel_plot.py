@@ -67,12 +67,14 @@ class NativeTests(unittest.TestCase):
                 boxes = [s.api.TextFrame2.TextRange for s in sheet.shapes if s.api.Type == 17]
                 self.assertEqual(sorted(b.Font.Size for b in boxes), [28, 40, 40])
                 self.assertTrue(any("测试备注" in b.Text and "开始" not in b.Text for b in boxes))
-                self.assertEqual(wb.sheets["实验信息"]["B11"].value, project["notes"])
-                for i, count in enumerate((2, 2, 0)):
+                info = dict(wb.sheets["实验信息"].range("A1").expand("table").value)
+                self.assertEqual(info["自由标注"], project["notes"])
+                for i, count in enumerate((2, 2, 2)):
                     api = sheet.charts[i].api[1]
                     series = [api.SeriesCollection(k+1) for k in range(api.SeriesCollection().Count)]
                     events = [s for s in series if s.Name.startswith("_ANNOTATION_BOX_")]
                     self.assertEqual(len(events), count)
+                    self.assertTrue(all(s.Format.Line.DashStyle == 4 for s in events))
                     self.assertEqual(api.Legend.LegendEntries().Count, len(series)-count)
                     if count:
                         self.assertEqual([len(s.XValues) for s in events], [2, 7])
@@ -81,6 +83,17 @@ class NativeTests(unittest.TestCase):
                     if i == 0:
                         self.assertEqual(events[0].Points(2).DataLabel.Text, "开始")
                         self.assertEqual(events[1].Points(6).DataLabel.Text, "加热")
+
+    def test_event_labels_preserve_previous_visibility(self):
+        project, results = sample()
+        project["notes"] = "10:00:02 开始\n加热：10:00:05-10:00:15"
+        with _staging() as folder, patch("excel_plot.render") as render:
+            exporter.export(project, results, folder)
+            jobs = render.call_args.args[0]
+            for i, (_, plan, _) in enumerate(jobs):
+                self.assertEqual([e[2] for e in plan[-1]], ["开始", "加热"])
+                labels = [cfg["source"] for cfg, *_ in plan[1] if cfg["show_exp_labels"]]
+                self.assertEqual(labels, ["Diff1050", "Diff1050", "Diff1550"] if i < 2 else [])
 
     def test_fourth_row(self):
         project, results = sample()

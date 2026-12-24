@@ -746,7 +746,7 @@
                   <input id="enabledInput" type="checkbox">启用图表
                 </label>
                 <label class="check-row">
-                  <input id="infoInput" type="checkbox">实验标注框
+                  <input type="checkbox" checked disabled>所有图表显示虚线
                 </label>
                 <label class="check-row">
                   <input id="showExpLabelsInput" type="checkbox">活动文字标签
@@ -1134,7 +1134,7 @@
       "widthInput", "heightInput",
       "annotationFields", "annotationKindInput", "annotationModeInput",
       "annotationTextInput", "annotationFillInput", "annotationFontSizeInput", "annotationAlignInput",
-      "sourceInput", "titleInput", "enabledInput", "infoInput", "showExpLabelsInput",
+      "sourceInput", "titleInput", "enabledInput", "showExpLabelsInput",
       "legendShowInput", "legendPositionInput",
       "primaryAxisFields", "yTitleInput", "xTitleInput", "yScaleModeInput",
       "yMinorUnitInput", "yScaleRangeField", "yScaleMinInput", "yScaleMaxInput", "yReverseInput",
@@ -1610,10 +1610,10 @@
         el.sourceInput.value = chart.source || "";
         el.titleInput.value = chart.title || "";
         el.enabledInput.checked = chart.enabled !== false;
-        el.infoInput.checked = Boolean(chart.info);
-        el.showExpLabelsInput.checked = chart.show_exp_labels !== undefined
-          ? Boolean(chart.show_exp_labels)
-          : DEFAULT_EXP_LABEL_SOURCES.has(chart.source);
+        el.showExpLabelsInput.checked = Boolean(
+          (chart.info ?? chart.show_exp_info ?? true) &&
+          (chart.show_exp_labels ?? DEFAULT_EXP_LABEL_SOURCES.has(chart.source))
+        );
 
         const defaultLegend = state.config.defaults?.legend || DEFAULT_STYLE.legend;
         const legend = { ...defaultLegend, ...(chart.legend || {}) };
@@ -2786,8 +2786,10 @@
       });
       bindChartField(el.titleInput, (chart) => { chart.title = el.titleInput.value; });
       bindChartField(el.enabledInput, (chart) => { chart.enabled = el.enabledInput.checked; });
-      bindChartField(el.infoInput, (chart) => { chart.info = el.infoInput.checked; });
-      bindChartField(el.showExpLabelsInput, (chart) => { chart.show_exp_labels = el.showExpLabelsInput.checked; });
+      bindChartField(el.showExpLabelsInput, (chart) => {
+        chart.info = true;
+        chart.show_exp_labels = el.showExpLabelsInput.checked;
+      });
       [el.legendShowInput, el.legendPositionInput].forEach((input) => {
         bindChartField(input, (chart) => {
           chart.legend = { show: el.legendShowInput.checked, position: el.legendPositionInput.value };
