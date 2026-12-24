@@ -36,6 +36,17 @@ aside{min-width:0}details{padding:13px}details[open] summary{margin-bottom:10px}
 .chart{padding:10px 15px}.chart svg{display:block;width:100%;touch-action:pan-y;font:11px Consolas,monospace;overflow:visible}
 .drag{cursor:ew-resize;touch-action:none}
 .legend{display:inline-flex;align-items:center;gap:6px}.legend i{width:10px;height:10px;border-radius:50%}
-#search{max-width:380px}.glucose{display:grid;grid-template-columns:1.4fr 1fr auto;gap:5px;margin:6px 0}
+#search{max-width:380px}
+.records{margin-top:9px}
+.measurement{display:grid;grid-template-columns:1.4fr 1fr auto;align-items:end;gap:5px;margin:6px 0}
+.measurement.bloodPressure{grid-template-columns:1.7fr 1fr 1fr auto}
+.measurement label{min-width:0}
+.measurement input,.measurement button{padding:7px 4px}
 #downloads a{display:block;margin-top:6px}.toolbar{margin-top:12px}#limits input{width:70px;display:inline-block}
 @media(max-width:850px){.work{display:block}header{position:static}.center{margin:18px auto}.card{padding:12px}#error{top:0}}
+
+.chart-editor{width:98vw;height:96vh;max-width:none;max-height:none;border:0;border-radius:10px;padding:0}
+.chart-editor[open]{display:flex;flex-direction:column}
+.chart-editor::backdrop{background:#14293199}
+.chart-editor>.row{padding:8px 16px}
+.chart-editor iframe{width:100%;flex:1;min-height:0;border:0}

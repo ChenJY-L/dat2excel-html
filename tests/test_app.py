@@ -30,6 +30,18 @@ def upload(files):
 
 
 class WebTests(unittest.TestCase):
+    def test_chart_template(self):
+        url = "/api/chart-template"
+        cfg = self.client.get(url).get_json()
+        chart = cfg["charts"][-2]
+        chart.update(pair="45", coefficients=[.5, 2])
+        self.assertEqual(self.client.post(url, headers=HEADERS, json=cfg).status_code, 200)
+        chart["coefficients"] = [1, 1]
+        self.assertEqual(self.client.post(url, headers=HEADERS, json=cfg).status_code, 400)
+        chart["coefficients"] = [1]
+        del cfg["template_type"]
+        self.assertEqual(self.client.post(url, headers=HEADERS, json=cfg).status_code, 400)
+
     def setUp(self):
         self.root = Path.cwd() / "tests" / ("fixture-" + uuid.uuid4().hex)
         self.client = create_app(self.root).test_client()
@@ -76,6 +88,23 @@ class WebTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json["error"], "导出失败")
         self.assertIsNone(observer.get(endpoint).json)
+
+    def test_measurement_drafts_and_validation(self):
+        self.p.update(glucose=[dict(time="12:00", value=4.7)],
+                      tdcRecords=[dict(time="12:01", value=0)],
+                      bloodPressure=[dict(time="12:02", sbp=120, dbp="")],
+                      coreTemperature=[dict(time="12:00", value=36.5), dict(time="12:30", value=36.7)],
+                      heartRate=[dict(time="12:03", value=68)])
+        self.save(**{KEY: upload(source())})
+        self.assertEqual(self.client.get(self.url).json["data"]["heartRate"], self.p["heartRate"])
+        self.assertEqual(self.client.get(self.url).json["data"]["coreTemperature"], self.p["coreTemperature"])
+        self.assertIn("舒张压", str(self.process("export", 400)))
+        self.p["bloodPressure"][0]["dbp"] = 80
+        self.p["heartRate"][0]["time"] = "24:01"
+        self.save(400)
+        self.p["heartRate"][0]["time"] = "12:03"
+        self.p["tdcRecords"][0]["value"] = "NaN"
+        self.save(400)
 
     @desktop
     def test_snapshot_and_restart(self):

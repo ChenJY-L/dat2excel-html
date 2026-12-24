@@ -35,6 +35,22 @@ def inspect_book(path):
 
 
 class ExporterTests(unittest.TestCase):
+    def test_timed_measurements_are_independent_and_sorted(self):
+        project = dict(glucose=[dict(time="12:01", value=5)], tdc=32,
+                       tdcRecords=[dict(time="12:04", value=0)],
+                       bloodPressure=[dict(time="12:03", sbp=120, dbp=80),
+                                      dict(time="12:02", sbp=115, dbp=75)],
+                       heartRate=[dict(time="12:05", value=68)])
+        result = dict(date="20260818", times=["12:00:01"], series={})
+        data, writer = exporter._one(project, {}, result, {"charts": []})
+        tables = writer.keywords["tables"]
+        self.assertEqual(data["glucose"], [(721/1440, 5)])
+        self.assertEqual(tables["血压"], ([722/1440, 723/1440],
+                                         {"收缩压": [115, 120], "舒张压": [75, 80]}))
+        self.assertEqual(tables["TDC"], ([724/1440], {"TDC": [0]}))
+        self.assertEqual(tables["心率"], ([725/1440], {"心率": [68]}))
+        self.assertIn(("基础 TDC", 32), writer.keywords["rows"])
+
     def test_invalid_json_cannot_silently_export_blank_plot(self):
         data = {"date": "20260818", "times": ["08:00:00"], "series": {"Diff35 1050": [0]}}
         for charts in ([], [{"source": "Diff35"}, {"source": "unknown"}]):

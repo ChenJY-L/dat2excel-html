@@ -25,10 +25,10 @@ function access(path){
  let keys=path.split('.'),key=keys.pop();
  return [keys.reduce((v,k)=>v[k],p),key];
 }
-function field(title,path,type='text'){
- const [obj,k]=access(path),value=obj[k]??'';
+function field(title,path,type='text',hint=''){
+ const [obj,k]=access(path),value=type==='time'?(obj[k]||'').slice(0,5):obj[k]??'';
  if(type==='checkbox')return `<label><input type="checkbox" data-path="${path}" ${value?'checked':''}>${title}</label>`;
- return `<label>${title}<input type="${type}" data-path="${path}" value="${esc(value)}" ${type==='time'?'step="1"':type==='number'?'step="any"':''}></label>`;
+ return `<label>${title}<input type="${type}" data-path="${path}" value="${esc(value)}" ${hint?'placeholder="'+esc(hint)+'"':''} ${type==='time'?'step="60"':type==='number'?'step="any"':''}></label>`;
 }
 function status(text,failed=false){$('state').textContent=text;$('retry').hidden=!failed}
 let dismissExport;
@@ -140,7 +140,10 @@ async function openDoc(id){
 }
 const groupName=i=>p.groups[i].legend||p.groups[i].probe||'测头 '+(i+1);
 function common(){
- return `<div class="grid">${field('受试者','subject')}${field('基础 TDC','tdc','number')}${field('收缩压','sbp','number')}${field('舒张压','dbp','number')}</div>
+ const legacy=[['基础 TDC','tdc'],['基础收缩压','sbp'],['基础舒张压','dbp']].filter(([,k])=>p[k]!=null&&p[k]!=='');
+ return `${field('受试者','subject','text','例如 S001')}
+ ${legacy.length?'<small>历史基础值（未记录时间）</small><div class="grid">'+legacy.map(([label,k])=>field(label,k,'number')).join('')+'</div>':''}
+ <div class="grid">${field('体感温度','feltTemperature','text','例如 偏热')}${field('特殊情况','specialNotes')}</div>
  <label>自由标注<textarea rows="5" data-path="notes" placeholder="10:00 开始测量&#10;10:05-10:15 加热&#10;备注：室温稳定">${esc(p.notes)}</textarea></label>
  <small>每行一项。时间点画虚线，时间段画虚线框；无时间的文字写入备注框。图内标注按绘图模板显示。</small>`;
 }
@@ -153,19 +156,40 @@ function probes(){
  <div class="grid">${field('实验名称',`groups.${i}.name`)}
  <label>测头编号<input id="probe${i}" list="probe-options" data-path="groups.${i}.probe" value="${esc(g.probe)}" placeholder="选择或输入编号"></label>
  <label>测量部位<input list="site-options" data-path="groups.${i}.site" value="${esc(g.site)}" placeholder="选择或输入部位"></label>
- ${field('固定方式',`groups.${i}.fix`)}
- ${field('同步性图例',`groups.${i}.legend`)}<div style="align-self:end">${button('＋ 新增编号','probe:'+i)}</div></div>
+ ${field('固定方式',`groups.${i}.fix`,'text','例如 绑带')}
+ ${field('同步性图例',`groups.${i}.legend`,'text','默认用测头编号')}<div style="align-self:end">${button('＋ 新增编号','probe:'+i)}</div></div>
  <p class="file" id="filename${i}">${esc(filename(g))}</p>${upload(doc.files[g.id]?'替换整组 DAT':'选择本组 DAT',g.id,'dat')}
  ${g.span?`<p class="badge">${esc(g.date)} · ${esc(g.span.join(' – '))}</p><p class="file">${esc(doc.files[g.id]?.join('、'))}</p>`:'<small> 同时选择五环与温度文件</small>'}</div>`).join('')+button('＋ 添加测头','add');
 }
+const recordTypes={
+ glucose:['血糖',{value:'血糖'}],
+ tdcRecords:['TDC',{value:'TDC'}],
+ bloodPressure:['血压',{sbp:'收缩压',dbp:'舒张压'}],
+ coreTemperature:['腋下核心温度',{value:'腋下核心温度 (℃)'}],
+ heartRate:['心率',{value:'心率'}]
+};
+const examples={'腋下核心温度 (℃)':'36.5',血糖:'5.6',TDC:'32',收缩压:'120',舒张压:'80',心率:'72'};
+function defaultRecordTime(key){
+ const previous=(p[key]||[]).findLast(row=>row.time)?.time;
+ const start=p.groups.find(group=>group.span?.[0])?.span[0];
+ return (previous||start||new Date().toTimeString()).slice(0,5);
+}
 function measurements(){
- return `<small>血糖 · 实测时间 / 数值</small>`+p.glucose.map((v,i)=>`<div class="glucose">${field('',`glucose.${i}.time`,'time')}${field('',`glucose.${i}.value`,'number')}${button('×','drop:'+i)}</div>`).join('')+button('＋ 添加血糖记录','point');
+ return '<small>请核对预填时间（时:分）。灰色数字仅为示例，不会保存。</small>'+Object.entries(recordTypes).map(([key,[name,fields]])=>{
+  const rows=(p[key]||[]).map((v,i)=>{
+   const path=key+'.'+i+'.';
+   return `<div class="measurement ${key}">${field('时间',path+'time','time')}
+    ${Object.entries(fields).map(([k,title])=>field(title,path+k,'number',examples[title])).join('')}
+    ${button('×','drop:'+key+':'+i)}</div>`;
+  });
+  return '<div class="records">'+rows.join('')+button('＋ 添加'+name+'记录','point:'+key)+'</div>';
+ }).join('');
 }
 function options(){
  return `<div class="row">${field('OGTT','settings.ogtt','checkbox')}${field('按时间间隔自动分段','settings.auto','checkbox')}</div>
  <div class="grid">${field('基准周期','settings.cycle','number')}${field('间隔阈值（秒）','settings.gap','number')}</div>
  ${button('重新推荐全部基准','reset')}<p class="file">相邻周期间隔大于阈值时开启新段。已手动调整的测头需点击「重新推荐全部基准」应用新设置。</p>
- ${upload('选择绘图模板','template','json')} ${p.template?button('恢复默认','default'):''}<p class="file">${esc(p.templateName||'内置 · 双测头模板')}</p>`;
+ ${button('编辑绘图样式','editCharts')} ${upload('选择绘图模板','template','json')} ${p.template?button('恢复默认','default'):''}<p class="file">${esc(p.templateName||'内置 · 双测头模板')}</p>`;
 }
 function doppler(){
  return `${upload('上传共享 TXT','doppler','txt')} ${doc.files.doppler?button('移除','clear'):''}<p class="file">${esc(doc.files.doppler?.[0]||'未上传')}</p>
@@ -187,13 +211,13 @@ function render(){
  <div class="row"><span class="grow"></span>${step?button('上一步','back'):''}${button(step?'进入工作台 →':'下一步：测头数据 →',step?'ready':'next','primary')}</div></section>`;return;
  }
  const panel=(title,content,open='')=>`<details ${open}><summary>${title}</summary>${content}</details>`;
- $('view').innerHTML=`<div class="work" id="work"><aside>${panel('下载文件','<div id="downloads"></div>','open')}${panel('测头与文件',probes())}${panel('实验信息与标注',common())}${panel('血糖记录',`<div id="measure">${measurements()}</div>`,'open')}${panel('多普勒',doppler())}${panel('处理与模板',options())}</aside>
+ $('view').innerHTML=`<div class="work" id="work"><aside>${panel('下载文件','<div id="downloads"></div>','open')}${panel('测头与文件',probes())}${panel('实验信息与标注',common())}${panel('测量记录',`<div id="measure">${measurements()}</div>`,'open')}${panel('多普勒',doppler())}${panel('处理与模板',options())}</aside>
  <section><div class="row toolbar">${button('☰','collapse')}<h2>基准预览</h2>${check('linked','联动测头',linked)}${check('raw','扣除前',raw)}${check('third','波长差',third)}${check('bg','血糖',bg)}
  <span id="limits"><input type="number" placeholder="下限" value="${esc(limits[0])}"> – <input type="number" placeholder="上限" value="${esc(limits[1])}"></span></div>
  <div id="charts"></div><div class="card"><div class="row"><h2>基准分段</h2>${button('＋ 分段','split')}${button('刷新预览','refresh')}</div><p class="muted">每个色框内拖动实线选择基准周期，拖动底部菱形调整分界。点击色框可在表格中修改目标时间。</p><div id="segments" class="scroll"></div></div></section></div>`;
  downloads();draw();
 }
-function sec(t){return t.split(':').reduce((s,x)=>s*60+Number(x),0)}
+function sec(t){const [h,m,s=0]=t.split(':').map(Number);return h*3600+m*60+s}
 function clock(s){return new Date(((Math.round(s)%86400)+86400)%86400*1000).toISOString().slice(11,19)}
 function near(t,mid){const n=sec(t);return n+Math.round((mid-n)/86400)*86400}
 const rows=i=>p.groups[i].segments.length?p.groups[i].segments:preview[i]?.segments||[];
@@ -398,6 +422,36 @@ function draw(){
   node.onpointercancel=draw;
  });
 }
+async function editCharts(){
+ const project=p, template=p.template||await call('/api/chart-template');
+ if(project!==p)return;
+ const dialog=document.createElement('dialog');
+ dialog.className='chart-editor';
+ dialog.innerHTML='<div class="row"><b>绘图样式</b><span class="grow"></span><button>取消</button><button class="primary">应用到当前实验</button></div><iframe title="绘图样式编辑器"></iframe>';
+ const frame=dialog.querySelector('iframe'), [cancel,apply]=dialog.querySelectorAll('button');
+ apply.disabled=true;
+ cancel.onclick=()=>dialog.close();
+ dialog.onclose=()=>dialog.remove();
+ frame.onload=()=>{
+  try{
+   frame.contentWindow.loadTemplate(template);
+   apply.disabled=false;
+  }catch(e){alert('无法打开模板：'+e.message);dialog.close()}
+ };
+ apply.onclick=async()=>{
+  apply.disabled=true;
+  try{
+   const config=frame.contentWindow.readTemplate();
+   await call('/api/chart-template','POST',config);
+   if(!dialog.open||project!==p)return;
+   p.template=config;p.templateName='自定义 · '+(config.template_type==='dual_probe'?'双测头模板':'绘图模板');
+   dialog.close();touch();render();
+  }catch(e){alert(e.message)}finally{apply.disabled=false}
+ };
+ frame.src='/static/chart_editor.html';
+ document.body.append(dialog);
+ dialog.showModal();
+}
 async function command(cmd){
  const [action,arg,num]=cmd.split(':'),i=Number(arg);
  msg('');
@@ -433,17 +487,24 @@ async function command(cmd){
   await flush();
   preview=await call(url()+'/preview','POST',{revision:doc.revision});
   p.ready=true;step=2;touch();render();return flush();
- case 'add':
-  p.groups.push({id:uid(),name:'',probe:'',site:'',fix:'',legend:'',segments:[]});
+ case 'add':{
+  const last=p.groups.at(-1);
+  p.groups.push({id:uid(),name:last?.name||'光谱实验',probe:'',site:'',fix:last?.fix||'',legend:'',segments:[]});
   previewToken++;preview=[];p.ready=false;step=1;touch();render();return;
+ }
  case 'remove':
   if(!confirm('移除该组及其原始 DAT？'))return;
   p.groups.splice(i,1);active=0;preview=[];if(!p.groups.length){step=1;p.ready=false}
   touch();render();if(step===2)await refresh();return;
  case 'point':case 'drop':
-  if(action==='point')p.glucose.push({time:'',value:''});else p.glucose.splice(i,1);
+  if(action==='point'){
+   const row={time:defaultRecordTime(arg)};
+   for(const key of Object.keys(recordTypes[arg][1]))row[key]='';
+   (p[arg]??=[]).push(row);
+  }else p[arg].splice(Number(num),1);
   touch();$('measure').innerHTML=measurements();draw();return;
  case 'clear':return files('doppler',null);
+ case 'editCharts':return editCharts();
  case 'default':delete p.template;delete p.templateName;touch();render();return;
  case 'collapse':$('work').classList.toggle('closed');draw();return;
  case 'reset':
@@ -469,7 +530,7 @@ document.addEventListener('input',e=>{
  const t=e.target,path=t.dataset.path;
  if(!path)return;
  const [obj,key]=access(path);
- obj[key]=t.type==='checkbox'?t.checked:t.type==='number'&&t.value!==''?Number(t.value):t.type==='time'&&t.value.length===5?t.value+':00':t.value;
+ obj[key]=t.type==='checkbox'?t.checked:t.type==='number'&&t.value!==''?Number(t.value):t.type==='time'?t.value.slice(0,5):t.value;
  touch();
  if(path.startsWith('groups.')||path==='subject')p.groups.forEach((g,i)=>{if($('filename'+i))$('filename'+i).textContent=filename(g)});
 });

@@ -4,6 +4,8 @@ import re
 from functools import partial
 from pathlib import Path
 
+from measurements import RECORDS
+
 
 DEFAULT_TEMPLATE = Path(__file__).with_name("default_template.json")
 SHEETS = ("单环", "单环吸光度", "单环信噪比", "差分", "差分吸光度",
@@ -61,7 +63,9 @@ def _write_columns(sheet, row, col, times, data):
         return
     if any(len(values) != len(times) for values in data.values()):
         raise ValueError(f"{sheet.name} 的数据长度与时间不匹配")
-    sheet.range((row, col)).resize(len(times), 1).number_format = "hh:mm:ss"
+    minute_only = sheet.name in {label for label, _ in RECORDS.values()} and all(
+        abs(t*1440 - round(t*1440)) < 1e-8 for t in times)
+    sheet.range((row, col)).resize(len(times), 1).number_format = "hh:mm" if minute_only else "hh:mm:ss"
     # Transfer numeric matrices in blocks, not one COM call per cell.
     columns = [times, *data.values()]
     for i in range(0, len(times), 1000):
@@ -79,12 +83,13 @@ def _table(sheet, times, data):
 
 
 def _write_formulas(sheet, refs, formulas, series):
-    for name, (a, b, c) in formulas.items():
+    for name, (a, b, c, factor) in formulas.items():
         col = refs[name][1][2] + 1
         # Only generated numeric references are ever written as formulas.
         def ref(key):
             return f"RC{refs[key][1][2]+1}"
-        formula = f"={ref(a)}-{ref(b)}"
+        multiplier = "" if factor == 1 else f"({factor})*"
+        formula = f"={ref(a)}-{multiplier}{ref(b)}"
         if c:
             formula += f"-3*{ref(c)}"
         values = series[name]
@@ -132,6 +137,16 @@ def _one(project, group, result, template):
     temp = result.get("temperature") or {"TC1实际温度": series.get("TC1", [None]*len(times))}
     formulas = {}
     for cfg in template["charts"]:
+        if cfg["source"] == "WeightedDiff":
+            prefix = "Diff" + cfg["pair"]
+            a, b = prefix + " 1550", prefix + " 1050"
+            if a not in series or b not in series:
+                raise ValueError(f"{prefix} 缺少 1550 或 1050 数据")
+            for name, k in zip(cfg["weighted_keys"], cfg["coefficients"]):
+                series[name] = [x-k*y if x is not None and y is not None else None
+                                for x, y in zip(series[a], series[b])]
+                formulas[name] = (a, b, None, k)
+            continue
         m = re.fullmatch(r"Diff(\d{4})-Diff(\d{4})(-kDiff1219)?", str(cfg.get("source", "")))
         if not m:
             continue
@@ -143,9 +158,7 @@ def _one(project, group, result, template):
             name = f"{prefix} {m[1]}-{m[2]}" + (" (-3×1219)" if weighted else "")
             series[name] = [x-y-3*z if None not in (x, y, z) else None
                             for x, y, z in zip(series[a], series[b], series[c] if weighted else [0]*len(times))]
-            formulas[name] = (a, b, c if weighted else None)
-    glucose = sorted(((_seconds(p["time"])/86400, p["value"]) for p in project.get("glucose", [])
-                      if p.get("value") not in (None, "")), key=lambda row: row[0])
+            formulas[name] = (a, b, c if weighted else None, 1)
     tables = {}
     refs = {}
     for i, data, ring in [(0, raw, True), (1, series, True), (2, snr, True),
@@ -166,7 +179,12 @@ def _one(project, group, result, template):
         base = result["unadjusted"]
         tables["单环吸光度-原始"] = (times, _columns(base, True))
         tables["差分吸光度-原始"] = (times, _columns(base, False))
-    tables["血糖"] = ([t for t, _ in glucose], {"血糖": [v for _, v in glucose]})
+    for key, (label, fields) in RECORDS.items():
+        points = sorted(project.get(key, []), key=lambda p: _seconds(p["time"]))
+        if points or key == "glucose":
+            tables[label] = ([_seconds(p["time"])/86400 for p in points],
+                             {title: [p[field] for p in points] for field, title in fields.items()})
+    glucose = list(zip(tables["血糖"][0], tables["血糖"][1]["血糖"]))
     if result.get("doppler"):
         doppler_times = ([_seconds(t)/86400 for t in result["doppler_times"]]
                          if "doppler_times" in result else times)
@@ -177,8 +195,17 @@ def _one(project, group, result, template):
         ("固定方式", "fix"), ("同步性图例", "legend"))]
     rows += [(label, project.get(key)) for label, key in (
         ("受试者", "subject"), ("基础 TDC", "tdc"), ("基础收缩压", "sbp"),
-        ("基础舒张压", "dbp"), ("自由标注", "notes"))]
-    data = dict(refs=refs, temp_refs=_refs(SHEETS[7], *tables[SHEETS[7]]), temps=temp,
+        ("基础舒张压", "dbp"), ("体感温度", "feltTemperature"),
+        ("特殊情况", "specialNotes"), ("自由标注", "notes"))
+        if key in ("subject", "notes") or project.get(key) not in (None, "")]
+    measurements = {}
+    for label in ("心率", "血压", "多普勒", "腋下核心温度"):
+        if label in tables:
+            stamps, values = tables[label]
+            refs_by_name = _refs(label, stamps, values)
+            measurements[label] = (stamps, {key: ref for key, ref in refs_by_name.items()
+                                             if any(v is not None for v in values[key])})
+    data = dict(refs=refs, measurements=measurements, temp_refs=_refs(SHEETS[7], *tables[SHEETS[7]]), temps=temp,
                 glucose_refs=_refs("血糖", *tables["血糖"]), times=times, glucose=glucose)
     return data, partial(_write_probe, tables=tables, formulas=formulas, summary=summary,
                          rows=rows, segments=result.get("segments", []))
@@ -204,7 +231,7 @@ def _write_sync(book, blocks):
 def _sync(groups, results):
     sets, all_times, blocks = [], [], []
     for i, (group, result) in enumerate(zip(groups, results)):
-        legend = group.get("legend") or group.get("name") or f"测头 {i+1}"
+        legend = group.get("legend") or group.get("probe") or group.get("name") or f"测头 {i+1}"
         times, series = _times(result), result["series"]
         all_times.extend(times)
         data = {key: series.get(key, [None]*len(times))

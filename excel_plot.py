@@ -21,6 +21,22 @@ def prepare(template):
                           if item["source"] != "0"]
     if not 1 <= len(template["charts"]) <= 120:
         raise ValueError("绘图模板展开后须包含 1–120 张启用的图表")
+    for chart in template["charts"]:
+        source = chart["source"]
+        if source not in ("WeightedDiff", "Doppler", "Vitals"):
+            continue
+        if template.get("template_type") != "dual_probe":
+            raise ValueError("特殊图表仅支持双测头模板")
+        if source == "WeightedDiff":
+            pair = chart.setdefault("pair", "35")
+            if pair not in [f"{i}{j}" for i in range(1, 5) for j in range(i+1, 6)]:
+                raise ValueError("请选择有效的差分环对")
+            ks = chart.setdefault("coefficients", [1, 1.5, 2])
+            if (not isinstance(ks, list) or not 1 <= len(ks) <= 32
+                    or any(type(k) not in (int, float) or not -1e12 <= k <= 1e12 for k in ks)
+                    or len(set(ks)) != len(ks)):
+                raise ValueError("k 需要 1–32 个不重复的有限数字，绝对值不超过 10¹²")
+            chart["weighted_keys"] = [f"Diff{pair} 1550-{k}×1050" for k in ks]
     return template
 
 
@@ -113,9 +129,23 @@ def plan(template, data, project):
     plots = []
     for cfg in template["charts"]:
         source = cfg["source"]
+        if source in ("Vitals", "Doppler"):
+            primary, secondary, x = [], [], []
+            labels = ("心率", "血压") if source == "Vitals" else ("多普勒",)
+            for label in labels:
+                times, columns = data["measurements"].get(label, ([], {}))
+                for name, ref in columns.items():
+                    target = secondary if label == "血压" and name == "收缩压" else primary
+                    target.append((name, ref, None))
+                if columns:
+                    x.extend(times)
+            if primary:
+                title = "心率 (bpm) / 舒张压 (mmHg)" if source == "Vitals" else "多普勒"
+                plots.append((cfg, primary, secondary, [], (min(x), max(x)), title))
+            continue
         if source.isdigit() and 3 <= int(source) <= len(headers):
             source = headers[int(source)-1]
-        keys = _keys(source, refs)
+        keys = cfg["weighted_keys"] if source == "WeightedDiff" else _keys(source, refs)
         if not keys:
             raise ValueError(f"绘图模板没有可用系列：{source}")
         primary = [(k, refs[k], None) for k in keys]
@@ -123,7 +153,12 @@ def plan(template, data, project):
         alt = cfg["secondary_axis"]
         value = config.resolve_secondary_axis_value(alt, headers, len(headers))
         x = data["times"]
-        if isinstance(value, list):
+        if alt["source"] == "core_temperature":
+            stamps, columns = data["measurements"].get("腋下核心温度", ([], {}))
+            if columns:
+                secondary.append(("腋下核心温度", columns["腋下核心温度"], alt.get("color")))
+                x = x + stamps
+        elif isinstance(value, list):
             for target in value:
                 key = re.sub(r"^(Diff\d{2}|Ring\d)[- ]?(\d{4})$", r"\1 \2", target)
                 if key not in refs:
@@ -143,9 +178,21 @@ def plan(template, data, project):
                 if key not in refs:
                     raise ValueError(f"无法添加额外系列：{key}")
                 overlays.append((key, refs[key], item.get("color")))
-        title = source if source in temps else "ΔAd" if source.startswith("Diff") else "ΔA"
+        difference = source.startswith("Diff") or source == "WeightedDiff"
+        title = source if source in temps else ("ΔAd" if difference else "ΔA")
         plots.append((cfg, primary, secondary, overlays, (min(x), max(x)), title))
     events, remarks = _parse_notes(project.get("notes") or "", data["times"])
+    if template.get("template_type") == "dual_probe":
+        lines = []
+        if project.get("tdc") not in (None, ""):
+            lines.append(f"基础 TDC：{project['tdc']}")
+        points = sorted(project.get("tdcRecords", []), key=lambda p: p["time"])
+        if points:
+            lines.append("TDC：" + "；".join(f"{p['time']} {p['value']}" for p in points))
+        for key, label in (("feltTemperature", "体感温度"), ("specialNotes", "特殊情况")):
+            if project.get(key) not in (None, ""):
+                lines.append(f"{label}：{project[key]}")
+        remarks = "\n".join(filter(None, [*lines, remarks]))
     return (SHEETS[4], plots, config.get_secondary_axis_presets(template),
             config.get_annotations(template), remarks, events)
 

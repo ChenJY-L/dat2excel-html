@@ -36,21 +36,22 @@
       "mode": "default",
       "text": "",
       "bounds": {
-        "left": 2150,
-        "top": 3550,
-        "width": 590,
-        "height": 330
+        "left": 2500,
+        "top": 1600,
+        "width": 700,
+        "height": 400
       },
       "fill_color": null,
       "font_name": "Times New Roman",
       "font_size": 28,
-      "alignment": "center"
+      "alignment": "left"
     }
   },
+  "template_type": "dual_probe",
   "charts": [
     {
       "source": "Diff45",
-      "title": "45环差分信号vs.测头相对扶手高度(cm)",
+      "title": "45环差分信号 vs. 测头相对扶手高度(cm)",
       "info": false,
       "bounds": {
         "left": 1100,
@@ -59,13 +60,13 @@
         "height": 400
       },
       "secondary_axis": {
-        "enabled": true,
-        "source": "glucose"
+        "enabled": false,
+        "source": "none"
       }
     },
     {
       "source": "1050",
-      "title": "1050nm单环吸光度",
+      "title": "1050nm单环吸光度 vs. 测头温度",
       "info": false,
       "bounds": {
         "left": 2500,
@@ -77,8 +78,9 @@
         "enabled": true,
         "source": "temperature",
         "match": {
-          "type": "column",
-          "value": 12
+          "type": "header",
+          "value": "TC1实际温度",
+          "fallback_column": 12
         }
       }
     },
@@ -118,26 +120,42 @@
     },
     {
       "source": "Diff23",
-      "title": "23环差分信号vs.测头旁皮肤温度",
-      "temp": 5,
+      "title": "23环差分信号 vs. 测头旁皮肤温度",
       "info": true,
       "bounds": {
         "left": 400,
         "top": 400,
         "width": 700,
         "height": 400
+      },
+      "secondary_axis": {
+        "enabled": true,
+        "source": "temperature",
+        "match": {
+          "type": "header",
+          "value": "Default3",
+          "fallback_column": 5
+        }
       }
     },
     {
       "source": "Diff1050",
-      "title": "1050nm差分吸光度vs.侧头下实际温度",
-      "temp": 12,
+      "title": "1050nm差分吸光度 vs. 测头下温度",
       "info": true,
       "bounds": {
         "left": 1100,
         "top": 800,
         "width": 700,
         "height": 400
+      },
+      "secondary_axis": {
+        "enabled": true,
+        "source": "temperature",
+        "match": {
+          "type": "header",
+          "value": "TC1实际温度",
+          "fallback_column": 12
+        }
       }
     },
     {
@@ -164,7 +182,7 @@
     },
     {
       "source": "1219",
-      "title": "1219nm单环吸光度",
+      "title": "1219nm单环吸光度 vs. 功率",
       "info": true,
       "bounds": {
         "left": 2500,
@@ -176,8 +194,9 @@
         "enabled": true,
         "source": "temperature",
         "match": {
-          "type": "column",
-          "value": 12
+          "type": "header",
+          "value": "TC1实际输出功率",
+          "fallback_column": 15
         }
       }
     },
@@ -209,14 +228,17 @@
     },
     {
       "source": "Diff34",
-      "title": "34环差分信号vs.加热功率",
-      "temp": 15,
+      "title": "34环差分信号 vs. 腋下核心温度",
       "info": false,
       "bounds": {
         "left": 400,
         "top": 800,
         "width": 700,
         "height": 400
+      },
+      "secondary_axis": {
+        "enabled": true,
+        "source": "core_temperature"
       }
     },
     {
@@ -239,7 +261,7 @@
     },
     {
       "source": "1550",
-      "title": "1550nm单环吸光度",
+      "title": "1550nm单环吸光度 vs. 血糖",
       "info": false,
       "bounds": {
         "left": 2500,
@@ -294,8 +316,7 @@
     },
     {
       "source": "Diff1219",
-      "title": "1219nm差分吸光度",
-      "temp": 0,
+      "title": "1219nm差分吸光度 vs. 血糖",
       "info": false,
       "bounds": {
         "left": 400,
@@ -305,11 +326,7 @@
       },
       "secondary_axis": {
         "enabled": true,
-        "source": "temperature",
-        "match": {
-          "type": "column",
-          "value": 23
-        }
+        "source": "glucose"
       },
       "key": "Diff1219"
     },
@@ -347,8 +364,7 @@
     },
     {
       "source": "Diff1550-Diff1050",
-      "title": "Diff1550-Diff1050",
-      "temp": 0,
+      "title": "D1550−1050 vs. 加热贴功率",
       "info": false,
       "bounds": {
         "left": 1100,
@@ -360,7 +376,12 @@
       "ignore_series": [],
       "secondary_axis": {
         "enabled": true,
-        "source": "glucose"
+        "source": "temperature",
+        "match": {
+          "type": "header",
+          "value": "TC1实际输出功率",
+          "fallback_column": 15
+        }
       }
     },
     {
@@ -398,9 +419,8 @@
       }
     },
     {
-      "source": "Diff12",
-      "title": "1050nm差分吸光度vs.侧头下实际温度",
-      "temp": 12,
+      "source": "Diff35 1050",
+      "title": "D35 1050 vs. 测头温度",
       "info": true,
       "bounds": {
         "left": 1800,
@@ -408,11 +428,20 @@
         "width": 700,
         "height": 400
       },
-      "key": "Diff1050_copy_2"
+      "key": "Diff1050_copy_2",
+      "secondary_axis": {
+        "enabled": true,
+        "source": "temperature",
+        "match": {
+          "type": "header",
+          "value": "TC1实际温度",
+          "fallback_column": 12
+        }
+      }
     },
     {
-      "source": "Diff1550-Diff1050",
-      "title": "Diff1550-Diff1050",
+      "source": "Diff35 1550-1050",
+      "title": "D35 1550−1050 vs. 血糖",
       "info": true,
       "bounds": {
         "left": 1800,
@@ -424,15 +453,50 @@
       "ignore_series": [],
       "secondary_axis": {
         "enabled": true,
-        "source": "temperature",
-        "match": {
-          "type": "column",
-          "value": 12
-        },
-        "title": "",
-        "scale": {
-          "mode": "preset"
-        }
+        "source": "glucose"
+      }
+    },
+    {
+      "source": "Doppler",
+      "title": "多普勒",
+      "info": false,
+      "bounds": {
+        "left": 400,
+        "top": 1600,
+        "width": 700,
+        "height": 400
+      }
+    },
+    {
+      "source": "WeightedDiff",
+      "title": "1550 − k × 1050 vs. 血糖",
+      "info": false,
+      "bounds": {
+        "left": 1100,
+        "top": 1600,
+        "width": 700,
+        "height": 400
+      },
+      "pair": "35",
+      "coefficients": [
+        1,
+        1.5,
+        2
+      ],
+      "secondary_axis": {
+        "enabled": true,
+        "source": "glucose"
+      }
+    },
+    {
+      "source": "Vitals",
+      "title": "血压与心率",
+      "info": false,
+      "bounds": {
+        "left": 1800,
+        "top": 1600,
+        "width": 700,
+        "height": 400
       }
     }
   ],
@@ -732,9 +796,7 @@
       "max_pad": 1
     },
     {
-      "match": "功率",
-      "min": 0,
-      "max": 1
+      "match": "功率"
     },
     {
       "match": "Default",

@@ -1,0 +1,2882 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chart Config Editor</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --panel: #ffffff;
+      --text: #172033;
+      --muted: #667085;
+      --line: #d7dde8;
+      --accent: #2563eb;
+      --accent-weak: #dbeafe;
+      --chart: #0f766e;
+      --chart-bg: rgba(15, 118, 110, 0.16);
+      --annotation: #7c3aed;
+      --annotation-bg: rgba(124, 58, 237, 0.13);
+      --danger: #b91c1c;
+      --warning: #b45309;
+      --shadow: 0 10px 24px rgba(23, 32, 51, 0.08);
+      font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    button, input, select, textarea { font: inherit; }
+
+    button, .file-button {
+      min-height: 28px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--text);
+      padding: 4px 9px;
+      cursor: pointer;
+    }
+
+    button:hover, .file-button:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    button.primary:hover { color: #fff; opacity: 0.92; }
+    button.danger { color: var(--danger); }
+
+    button.tab-active {
+      background: var(--accent-weak);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    button:disabled:hover {
+      border-color: var(--line);
+      color: var(--text);
+    }
+
+    input, select, textarea {
+      width: 100%;
+      min-height: 28px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--text);
+      padding: 4px 8px;
+    }
+
+    textarea {
+      min-height: 90px;
+      resize: vertical;
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    label {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 2px;
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      min-height: 100vh;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      flex-wrap: wrap;
+    }
+
+    .toolbar h1 {
+      font-size: 16px;
+      margin: 0 8px 0 0;
+      white-space: nowrap;
+    }
+
+    .toolbar-group {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+
+    .toolbar .spacer { flex: 1; }
+    .hidden-input { display: none; }
+
+    .toolbar-divider {
+      width: 1px;
+      align-self: stretch;
+      background: var(--line);
+      margin: 0 4px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 240px minmax(520px, 1fr) 300px;
+      gap: 10px;
+      padding: 10px;
+      min-height: 0;
+    }
+
+    .panel {
+      min-height: 0;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .panel-header strong { font-size: 13px; }
+
+    .panel-body {
+      padding: 10px;
+      overflow: auto;
+      flex: 1;
+    }
+
+    .stack { display: grid; gap: 8px; }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .field-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .field-card {
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 8px 10px 10px;
+      background: #fbfcfe;
+      display: grid;
+      gap: 6px;
+    }
+
+    .field-card-title {
+      margin: -1px 0 1px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .inspector {
+      align-self: start;
+      max-height: 100%;
+    }
+
+    .inspector label {
+      margin-bottom: 2px;
+    }
+
+    .section-title {
+      margin: 8px 0 4px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .item-list { display: grid; gap: 6px; }
+
+    .item {
+      width: 100%;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 8px;
+      align-items: center;
+      min-height: 30px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      padding: 4px 8px;
+      text-align: left;
+    }
+
+    .item.active {
+      border-color: var(--accent);
+      background: var(--accent-weak);
+    }
+
+    .item.disabled-item {
+      opacity: 0.55;
+    }
+
+    .item small {
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .item-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .item-dot.annotation { background: var(--annotation); }
+    .item-dot.chart { background: var(--chart); }
+
+    .badge, .selection-meta {
+      border-radius: 999px;
+      font-size: 11px;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+
+    .badge { background: #eef2ff; color: #3730a3; }
+
+    .selection-meta {
+      background: #f1f5f9;
+      color: var(--muted);
+    }
+
+    .board-panel { min-height: 0; }
+
+    .board-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfcfe;
+    }
+
+    .board-toolbar .toolbar-field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .board-toolbar .toolbar-field label {
+      margin: 0;
+      white-space: nowrap;
+    }
+
+    .board-toolbar input[type="number"] { width: 64px; }
+    .board-toolbar input[type="range"] { width: 130px; }
+    .board-toolbar button { min-width: 36px; padding: 4px 9px; }
+
+    .board-shell {
+      min-height: 0;
+      flex: 1;
+      overflow: auto;
+      outline: none;
+      background:
+        linear-gradient(#eef2f7 1px, transparent 1px),
+        linear-gradient(90deg, #eef2f7 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    .board {
+      position: relative;
+      margin: 18px;
+      min-width: 1600px;
+      min-height: 1200px;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.65);
+      transform-origin: top left;
+    }
+
+    .rect {
+      position: absolute;
+      border: 2px solid var(--chart);
+      background: var(--chart-bg);
+      border-radius: 6px;
+      min-width: 24px;
+      min-height: 20px;
+      color: #052e2b;
+      cursor: move;
+      user-select: none;
+      touch-action: none;
+      overflow: hidden;
+    }
+
+    .rect.annotation {
+      border-color: var(--annotation);
+      background: var(--annotation-bg);
+      color: #2e1065;
+    }
+
+    .rect.disabled {
+      border-style: dashed;
+      opacity: 0.45;
+    }
+
+    .rect.selected {
+      outline: 3px solid rgba(37, 99, 235, 0.32);
+      z-index: 5;
+    }
+
+    .rect-label {
+      padding: 5px 7px;
+      font-size: 12px;
+      line-height: 1.25;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .rect-label strong, .rect-label small {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .axis-badge {
+      display: inline-block;
+      margin-top: 4px;
+      max-width: 100%;
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.12);
+      color: #1d4ed8;
+      font-size: 11px;
+      line-height: 1.2;
+      padding: 2px 6px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: top;
+    }
+
+    .selection-marquee {
+      position: absolute;
+      border: 1px solid var(--accent);
+      background: rgba(37, 99, 235, 0.12);
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .resize-handle {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 13px;
+      height: 13px;
+      border-left: 2px solid rgba(23, 32, 51, 0.3);
+      border-top: 2px solid rgba(23, 32, 51, 0.3);
+      background: rgba(255, 255, 255, 0.78);
+      cursor: nwse-resize;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .check-row input {
+      width: auto;
+      min-height: auto;
+    }
+
+    .inline-checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    select[multiple] { min-height: 110px; }
+
+    /* Bottom drawer */
+    .drawer {
+      background: var(--panel);
+      border-top: 1px solid var(--line);
+      box-shadow: 0 -4px 16px rgba(23, 32, 51, 0.06);
+      transition: max-height 0.18s ease;
+      max-height: 360px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .drawer.collapsed { max-height: 0; border-top: none; }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+
+    .drawer-pane {
+      padding: 10px 12px;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+
+    .drawer-body {
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      gap: 10px;
+      height: 100%;
+    }
+
+    .drawer-body textarea {
+      width: 100%;
+      height: 100%;
+      min-height: 160px;
+    }
+
+    .defaults-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 8px;
+    }
+
+    .preset-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .preset-table th, .preset-table td {
+      border: 1px solid var(--line);
+      padding: 4px 6px;
+      text-align: left;
+    }
+
+    .preset-table th {
+      background: #f8fafc;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .validation-panel {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #f8fafc;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.45;
+      overflow: auto;
+      min-height: 160px;
+    }
+
+    .validation-panel ul {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    .validation-ok { color: var(--chart); }
+    .validation-error { color: var(--danger); }
+    .validation-warning { color: var(--warning); }
+
+    /* Floating toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      max-width: 360px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: #172033;
+      color: #fff;
+      font-size: 13px;
+      box-shadow: 0 12px 28px rgba(23, 32, 51, 0.25);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      pointer-events: none;
+      z-index: 50;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.error { background: var(--danger); }
+
+    @media (max-width: 1180px) {
+      .workspace { grid-template-columns: 240px 1fr; }
+      .inspector { grid-column: 1 / -1; }
+      .drawer-body { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="toolbar">
+      <h1>绘图样式</h1>
+
+      <div class="toolbar-group">
+        <button id="openJson" title="打开 JSON 文件">打开</button>
+        <input class="hidden-input" id="jsonFile" type="file" accept=".json,application/json">
+        <button id="saveJson" class="primary" title="保存到当前打开的 JSON 文件">保存</button>
+        <button id="saveJsonAs" title="另存为新的 JSON 文件">另存为</button>
+      </div>
+
+      <span class="toolbar-divider"></span>
+
+      <div class="toolbar-group">
+        <button id="undoBtn" title="撤销 (Ctrl+Z)">↶ 撤销</button>
+        <button id="redoBtn" title="重做 (Ctrl+Y / Ctrl+Shift+Z)">↷ 重做</button>
+      </div>
+
+      <span class="toolbar-divider"></span>
+
+      <div class="toolbar-group">
+        <button id="addChart" title="新增图表">+ 图表</button>
+        <button id="addAnnotation" title="新增标注">+ 标注</button>
+        <button id="duplicateSelection" title="复制选中 (Ctrl+C)">复制</button>
+        <button id="deleteSelected" class="danger" title="删除选中 (Del)">删除</button>
+      </div>
+
+      <span class="spacer"></span>
+
+      <button id="flattenDuplicates" title="将旧 duplicate 字段拆分为独立图表">迁移旧副图</button>
+      <button id="openGlobalSettings" title="展开全局样式与副轴预设">全局 / 预设</button>
+      <button id="toggleDrawer" title="展开/收起 JSON 与校验面板">JSON / 校验</button>
+    </header>
+
+    <main class="workspace">
+      <aside class="panel">
+        <div class="panel-header">
+          <strong>对象</strong>
+          <select id="chartCollection">
+            <option value="charts">默认图表</option>
+            <option value="classic_charts">Classic（不导出）</option>
+          </select>
+        </div>
+        <div class="panel-body">
+          <div class="section-title">标注</div>
+          <div class="item-list" id="annotationList"></div>
+          <div class="section-title">图表</div>
+          <div class="item-list" id="chartList"></div>
+        </div>
+      </aside>
+
+      <section class="panel board-panel">
+        <div class="board-toolbar">
+          <div class="toolbar-field">
+            <label for="zoomInput">缩放</label>
+            <input id="zoomInput" type="range" min="0.12" max="0.8" step="0.02" value="0.28">
+          </div>
+          <label class="check-row">
+            <input id="snapInput" type="checkbox" checked>吸附
+          </label>
+          <div class="toolbar-field">
+            <label for="snapSizeInput">网格</label>
+            <input id="snapSizeInput" type="number" min="1" step="1" value="10">
+          </div>
+          <div class="toolbar-field">
+            <label for="nudgeStepInput">微调</label>
+            <input id="nudgeStepInput" type="number" min="1" step="1" value="10">
+          </div>
+
+          <span class="toolbar-divider"></span>
+
+          <button id="selectAllVisible" title="全选 (Ctrl+A)">全选</button>
+          <button id="clearSelection" title="清空选择 (Esc)">清空</button>
+          <button id="fitView" title="适配视图">适配</button>
+
+          <span class="toolbar-divider"></span>
+
+          <button id="alignLeft">左齐</button>
+          <button id="alignCenter">中齐</button>
+          <button id="alignRight">右齐</button>
+          <button id="alignTop">顶齐</button>
+          <button id="alignMiddle">垂齐</button>
+          <button id="alignBottom">底齐</button>
+
+          <span class="toolbar-divider"></span>
+
+          <button id="sameWidth">同宽</button>
+          <button id="sameHeight">同高</button>
+          <button id="distributeHorizontal">横分布</button>
+          <button id="distributeVertical">竖分布</button>
+        </div>
+
+        <div class="board-shell" id="boardShell" tabindex="0">
+          <div class="board" id="layoutBoard"></div>
+        </div>
+      </section>
+
+      <aside class="panel inspector">
+        <div class="panel-header">
+          <strong id="selectionTitle">属性</strong>
+          <span class="selection-meta" id="selectionKind">未选择</span>
+          <span class="selection-meta" id="selectionCount">已选 0</span>
+        </div>
+        <div class="panel-body stack">
+          <div class="field-card">
+            <div class="field-card-title">位置 / 尺寸</div>
+            <div class="field-grid">
+              <div>
+                <label for="leftInput">左边距</label>
+                <input id="leftInput" type="number" step="1">
+              </div>
+              <div>
+                <label for="topInput">顶部</label>
+                <input id="topInput" type="number" step="1">
+              </div>
+              <div>
+                <label for="widthInput">宽度</label>
+                <input id="widthInput" type="number" step="1">
+              </div>
+              <div>
+                <label for="heightInput">高度</label>
+                <input id="heightInput" type="number" step="1">
+              </div>
+            </div>
+          </div>
+
+          <div id="annotationFields" class="stack" style="display: none;">
+            <div class="field-card">
+              <div class="field-card-title">标注属性</div>
+              <div class="field-grid">
+                <div>
+                  <label for="annotationKindInput">类型</label>
+                  <select id="annotationKindInput">
+                    <option value="title">标题框 (title)</option>
+                    <option value="remark">备注框 (remark)</option>
+                    <option value="text">自定义文本 (text)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="annotationModeInput">适用模式</label>
+                  <select id="annotationModeInput">
+                    <option value="all">全部模式</option>
+                    <option value="default">仅默认模式</option>
+                    <option value="classic">仅 Classic</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label for="annotationTextInput">文本内容 (标题/备注留空则自动生成)</label>
+                <input id="annotationTextInput" type="text" placeholder="留空使用默认目录名/备注">
+              </div>
+              <div class="field-grid-3">
+                <div>
+                  <label for="annotationFillInput">填充色</label>
+                  <input id="annotationFillInput" type="text" placeholder="#FFFF00">
+                </div>
+                <div>
+                  <label for="annotationFontSizeInput">字号</label>
+                  <input id="annotationFontSizeInput" type="number" min="6" step="1">
+                </div>
+                <div>
+                  <label for="annotationAlignInput">对齐</label>
+                  <select id="annotationAlignInput">
+                    <option value="left">左对齐</option>
+                    <option value="center">居中</option>
+                    <option value="right">右对齐</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="chartFields" class="stack">
+            <div class="field-card">
+              <div class="field-card-title">图表</div>
+              <div>
+                <label for="sourceInput">数据源</label>
+                <select id="sourceInput"></select>
+                <div id="weightedFields" hidden>
+                  <label for="pairInput">差分环对</label>
+                  <select id="pairInput"></select>
+                  <label for="kInput">k 系数（逗号分隔）</label>
+                  <input id="kInput" placeholder="1, 1.5, 2">
+                </div>
+                <small id="specialHint"></small>
+              </div>
+              <div>
+                <label for="titleInput">标题</label>
+                <input id="titleInput" type="text">
+              </div>
+              <div class="inline-checks">
+                <label class="check-row">
+                  <input id="enabledInput" type="checkbox">启用图表
+                </label>
+                <label class="check-row">
+                  <input id="infoInput" type="checkbox">实验标注框
+                </label>
+                <label class="check-row">
+                  <input id="showExpLabelsInput" type="checkbox">活动文字标签
+                </label>
+              </div>
+              <div class="field-grid">
+                <label class="check-row" style="align-self: end; min-height: 28px;">
+                  <input id="legendShowInput" type="checkbox">显示图例
+                </label>
+                <div>
+                  <label for="legendPositionInput">图例位置</label>
+                  <select id="legendPositionInput">
+                    <option value="bottom">底部</option>
+                    <option value="top">顶部</option>
+                    <option value="left">左侧</option>
+                    <option value="right">右侧</option>
+                    <option value="corner">右上角</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-card" id="primaryAxisFields">
+              <div class="field-card-title">主坐标轴 (Y / X)</div>
+              <div class="field-grid">
+                <div>
+                  <label for="yTitleInput">主Y轴标题</label>
+                  <input id="yTitleInput" type="text" placeholder="留空自动 (ΔA/ΔAd)">
+                </div>
+                <div>
+                  <label for="xTitleInput">X轴标题</label>
+                  <input id="xTitleInput" type="text" placeholder="留空不显示">
+                </div>
+              </div>
+              <div class="field-grid">
+                <div>
+                  <label for="yScaleModeInput">主Y轴范围</label>
+                  <select id="yScaleModeInput">
+                    <option value="auto">自动</option>
+                    <option value="fixed">固定范围</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="yMinorUnitInput">次刻度间隔</label>
+                  <input id="yMinorUnitInput" type="number" step="any" placeholder="默认自动">
+                </div>
+              </div>
+              <div id="yScaleRangeField" class="field-grid" style="display: none;">
+                <div>
+                  <label for="yScaleMinInput">Y 最小值</label>
+                  <input id="yScaleMinInput" type="number" step="any" placeholder="留空自动">
+                </div>
+                <div>
+                  <label for="yScaleMaxInput">Y 最大值</label>
+                  <input id="yScaleMaxInput" type="number" step="any" placeholder="留空自动">
+                </div>
+              </div>
+              <label class="check-row">
+                <input id="yReverseInput" type="checkbox">主Y轴倒序
+              </label>
+            </div>
+
+            <div class="field-card" id="secondaryAxisFields">
+              <div class="field-card-title">副坐标轴 (Y2)</div>
+              <div>
+                <label for="secondaryKindInput">类型</label>
+                <select id="secondaryKindInput">
+                  <option value="none">无</option>
+                  <option value="temp_col">温度 · 按列号</option>
+                  <option value="temp_header">温度 · 按表头</option>
+                  <option value="core_temperature">腋下核心温度</option>
+                  <option value="glucose">血糖</option>
+                  <option value="spectral">光谱</option>
+                </select>
+              </div>
+              <div id="secondaryColumnField">
+                <label for="secondaryColumnInput">列号</label>
+                <select id="secondaryColumnInput"></select>
+              </div>
+              <div id="secondaryHeaderField" class="field-grid">
+                <div>
+                  <label for="secondaryHeaderInput">表头</label>
+                  <select id="secondaryHeaderInput"></select>
+                </div>
+                <div>
+                  <label for="secondaryFallbackInput">备用列号</label>
+                  <input id="secondaryFallbackInput" type="number" min="1" step="1">
+                </div>
+              </div>
+              <div id="secondarySpectralFields">
+                <label for="secondarySeriesInput">光谱序列</label>
+                <select id="secondarySeriesInput" multiple></select>
+              </div>
+              <div id="secondaryAxisOptions" class="stack" style="display: none;">
+                <div>
+                  <label for="secondaryTitleInput">副Y轴标题</label>
+                  <input id="secondaryTitleInput" type="text" placeholder="留空自动取表头/ΔAd">
+                </div>
+                <div>
+                  <label for="secondaryScaleModeInput">副Y轴范围模式</label>
+                  <select id="secondaryScaleModeInput">
+                    <option value="preset">按全局预设 (未命中则自动)</option>
+                    <option value="auto">强制自动缩放</option>
+                    <option value="fixed">固定坐标范围</option>
+                  </select>
+                </div>
+                <div id="secondaryScaleRangeField" class="field-grid" style="display: none;">
+                  <div>
+                    <label for="secondaryScaleMinInput">Y2 最小值</label>
+                    <input id="secondaryScaleMinInput" type="number" step="any" placeholder="留空自动">
+                  </div>
+                  <div>
+                    <label for="secondaryScaleMaxInput">Y2 最大值</label>
+                    <input id="secondaryScaleMaxInput" type="number" step="any" placeholder="留空自动">
+                  </div>
+                </div>
+                <div class="field-grid">
+                  <div>
+                    <label for="secondaryMajorUnitInput">Y2 主刻度</label>
+                    <input id="secondaryMajorUnitInput" type="number" step="any" placeholder="自动">
+                  </div>
+                  <div>
+                    <label for="secondaryMinorUnitInput">Y2 次刻度</label>
+                    <input id="secondaryMinorUnitInput" type="number" step="any" placeholder="自动">
+                  </div>
+                </div>
+                <div class="field-grid">
+                  <div>
+                    <label for="secondaryColorInput">系列颜色</label>
+                    <input id="secondaryColorInput" type="text" placeholder="如 #FF0000 (留空默认)">
+                  </div>
+                  <label class="check-row" style="align-self: end; min-height: 28px;">
+                    <input id="secondaryReverseInput" type="checkbox">副Y轴倒序
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-card">
+              <div class="field-card-title">序列</div>
+              <div>
+                <label for="ignoreSeriesInput">忽略序列</label>
+                <input id="ignoreSeriesInput" type="text" placeholder="逗号分隔列号">
+              </div>
+              <div>
+                <label for="extraSeriesInput">附加序列 (JSON)</label>
+                <textarea id="extraSeriesInput"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="drawer collapsed" id="drawer">
+      <div class="drawer-header">
+        <button id="drawerTabJson" class="tab-active">JSON / 校验</button>
+        <button id="drawerTabDefaults">全局样式</button>
+        <button id="drawerTabPresets">副轴范围预设</button>
+        <span class="spacer"></span>
+        <button id="addPresetRow" style="display: none;">+ 新增预设</button>
+        <button id="resetDefaultsBtn" style="display: none;">恢复默认样式</button>
+        <button id="applyJson">应用文本</button>
+        <button id="copyJson">复制 JSON</button>
+        <button id="closeDrawer">收起</button>
+      </div>
+
+      <div class="drawer-pane" id="drawerPaneJson">
+        <div class="drawer-body">
+          <textarea id="jsonOutput" spellcheck="false"></textarea>
+          <div class="validation-panel" id="validationPanel"></div>
+        </div>
+      </div>
+
+      <div class="drawer-pane" id="drawerPaneDefaults" style="display: none;">
+        <div class="defaults-grid">
+          <div>
+            <label for="defFontName">默认字体</label>
+            <input id="defFontName" type="text">
+          </div>
+          <div>
+            <label for="defTitleFontSize">标题字号</label>
+            <input id="defTitleFontSize" type="number" step="1">
+          </div>
+          <div>
+            <label for="defAxisFontSize">刻度字号</label>
+            <input id="defAxisFontSize" type="number" step="1">
+          </div>
+          <div>
+            <label for="defAxisTitleFontSize">轴标题字号</label>
+            <input id="defAxisTitleFontSize" type="number" step="1">
+          </div>
+          <div>
+            <label for="defLegendFontSize">图例字号</label>
+            <input id="defLegendFontSize" type="number" step="1">
+          </div>
+          <div>
+            <label for="defLabelFontSize">标注标签字号</label>
+            <input id="defLabelFontSize" type="number" step="1">
+          </div>
+          <div>
+            <label for="defLineWeight">线宽</label>
+            <input id="defLineWeight" type="number" step="0.25">
+          </div>
+          <div>
+            <label for="defMarkerSize">标记大小</label>
+            <input id="defMarkerSize" type="number" step="1">
+          </div>
+          <div>
+            <label for="defXPaddingRatio">X轴留白比例</label>
+            <input id="defXPaddingRatio" type="number" step="0.01">
+          </div>
+          <div>
+            <label for="defXNumberFormat">X轴时间格式</label>
+            <input id="defXNumberFormat" type="text">
+          </div>
+          <div>
+            <label for="defBorderColor">边框颜色</label>
+            <input id="defBorderColor" type="text">
+          </div>
+          <div>
+            <label for="defGridColor">网格颜色</label>
+            <input id="defGridColor" type="text">
+          </div>
+        </div>
+      </div>
+
+      <div class="drawer-pane" id="drawerPanePresets" style="display: none;">
+        <table class="preset-table">
+          <thead>
+            <tr>
+              <th>匹配关键字 (match)</th>
+              <th>最小值 (min)</th>
+              <th>固定最大值 (max)</th>
+              <th>动态上限下界 (max_floor)</th>
+              <th>动态上限余量 (max_pad)</th>
+              <th style="width: 72px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="presetTableBody"></tbody>
+        </table>
+      </div>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const RING_NUMBERS = [1, 2, 3, 4, 5, 6, 7];
+    const RING_SOURCE_OPTIONS = RING_NUMBERS.map((ring) => ({
+      value: `Ring-${ring}`,
+      label: `Ring ${ring} 全波长`
+    }));
+
+    const CHART_SOURCE_OPTIONS = [
+      { value: "Diff12", label: "Diff12" },
+      { value: "Diff23", label: "Diff23" },
+      { value: "Diff34", label: "Diff34" },
+      { value: "Diff35", label: "Diff35" },
+      { value: "Diff35 1050", label: "D35 1050" },
+      { value: "Diff35 1550-1050", label: "D35 1550−1050" },
+      { value: "Diff45", label: "Diff45" },
+      { value: "1050", label: "1050 nm 单环" },
+      { value: "1219", label: "1219 nm 单环" },
+      { value: "1314", label: "1314 nm 单环" },
+      { value: "1409", label: "1409 nm 单环" },
+      { value: "1550", label: "1550 nm 单环" },
+      { value: "1609", label: "1609 nm 单环" },
+      ...RING_SOURCE_OPTIONS,
+      { value: "Diff1050", label: "Diff1050" },
+      { value: "Diff1219", label: "Diff1219" },
+      { value: "Diff1314", label: "Diff1314" },
+      { value: "Diff1409", label: "Diff1409" },
+      { value: "Diff1550", label: "Diff1550" },
+      { value: "Diff1609", label: "Diff1609" },
+      { value: "Diff1550-Diff1050", label: "Diff1550-Diff1050" },
+      { value: "Diff1550-Diff1050-temp", label: "Diff1550-Diff1050-temp" },
+      { value: "Diff1550-Diff1050-kDiff1219", label: "Diff1550-Diff1050-kDiff1219" }
+    ];
+
+    const TEMPERATURE_AXIS_OPTIONS = [
+      "Default1", "Default2", "Default3", "Default4", "Default5",
+      "Default6", "Default7", "Default8",
+      "TC1控制温度", "TC1实际温度", "TC1实际输出电压", "TC1实际输出电流", "TC1实际输出功率",
+      "TC2控制温度", "TC2实际温度", "TC2实际输出电压", "TC2实际输出电流", "TC2实际输出功率",
+      "压力(电压值)", "压力(g)", "Zolix电机位置", "Zolix电机速度", "步进电机当前位置",
+      "温度", "湿度",
+      "LD设定温度(度)", "LD实际温度(度)", "LD设定温度(脉冲值)", "LD实际温度(脉冲值)",
+      "LD PWM(功率)", "相对高度(cm)"
+    ].map((label, index) => ({ value: String(index + 3), label }));
+
+    const SPECTRAL_SERIES_OPTIONS = [
+      "1050", "1219", "1314", "1409", "1550", "1609",
+      "Diff1050", "Diff1219", "Diff1550"
+    ].map((value) => ({ value, label: value }));
+
+    const DEFAULT_STYLE = {
+      font_name: "Calibri",
+      title_font_size: 28,
+      axis_font_size: 18,
+      axis_title_font_size: 18,
+      legend_font_size: 17,
+      label_font_size: 28,
+      line_weight: 1.5,
+      marker_style: 8,
+      marker_size: 5,
+      border_color: "#D9D9D9",
+      grid_color: "#D9D9D9",
+      grid_weight: 0.75,
+      axis_weight: 1.5,
+      x_padding_ratio: 0.05,
+      x_number_format: "h:mm;@",
+      legend: { show: true, position: "bottom" },
+      annotation_line_weight: 2.5,
+      annotation_box_ratio: 0.15,
+      annotation_colors: ["#60966d", "#5b3660", "#018abe", "#e90f44", "#63adee", "#924c63", "#7c8fa3"]
+    };
+
+    const GLOBAL_DEFAULT_FIELDS = [
+      ["defFontName", "font_name", "text"],
+      ["defTitleFontSize", "title_font_size", "number"],
+      ["defAxisFontSize", "axis_font_size", "number"],
+      ["defAxisTitleFontSize", "axis_title_font_size", "number"],
+      ["defLegendFontSize", "legend_font_size", "number"],
+      ["defLabelFontSize", "label_font_size", "number"],
+      ["defLineWeight", "line_weight", "number"],
+      ["defMarkerSize", "marker_size", "number"],
+      ["defXPaddingRatio", "x_padding_ratio", "number"],
+      ["defXNumberFormat", "x_number_format", "text"],
+      ["defBorderColor", "border_color", "text"],
+      ["defGridColor", "grid_color", "text"]
+    ];
+
+    const DEFAULT_SECONDARY_AXIS_PRESETS = [
+      { match: "TC1实际温度", min: 28, max_floor: 30, max_pad: 1 },
+      { match: "功率", min: 0, max: 1 },
+      { match: "Default", min: 20, max_floor: 25, max_pad: 1 }
+    ];
+
+    const DEFAULT_EXP_LABEL_SOURCES = new Set(["Diff45", "Diff1050", "Diff1550"]);
+
+    const JSON_FILE_TYPES = [{
+      description: "JSON 文件",
+      accept: { "application/json": [".json"] }
+    }];
+
+    const MARQUEE_START_PX = 6;
+    const HISTORY_LIMIT = 50;
+
+    const state = {
+      config: {
+        version: 1,
+        defaults: clone(DEFAULT_STYLE),
+        secondary_axis_presets: clone(DEFAULT_SECONDARY_AXIS_PRESETS),
+        annotations: {
+          title_box: normalizeAnnotation("title_box", { left: 400, top: 300, width: 2100, height: 100 }),
+          duplicate_title_box: normalizeAnnotation("duplicate_title_box", { left: 400, top: 2090, width: 1750, height: 100 }),
+          remark_box: normalizeAnnotation("remark_box", { left: 2150, top: 3550, width: 590, height: 330 })
+        },
+        charts: [],
+        classic_charts: []
+      },
+      collection: "charts",
+      selected: { type: "annotation", key: "title_box" },
+      selection: [{ type: "annotation", key: "title_box" }],
+      drawerTab: "json",
+      scale: 0.28,
+      drag: null,
+      pendingMarquee: null,
+      marquee: null,
+      fileHandle: null,
+      fileName: "chart_config.json",
+      history: { past: [], future: [] },
+      toastTimer: null
+    };
+
+    const el = {};
+    [
+      "openJson", "jsonFile", "saveJson", "saveJsonAs", "applyJson",
+      "addChart", "duplicateSelection", "addAnnotation",
+      "deleteSelected", "flattenDuplicates", "copyJson",
+      "openGlobalSettings", "chartCollection", "annotationList", "chartList", "boardShell", "layoutBoard",
+      "zoomInput", "snapInput", "snapSizeInput", "nudgeStepInput", "selectionTitle",
+      "selectionKind", "selectionCount", "validationPanel", "leftInput", "topInput",
+      "widthInput", "heightInput",
+      "annotationFields", "annotationKindInput", "annotationModeInput",
+      "annotationTextInput", "annotationFillInput", "annotationFontSizeInput", "annotationAlignInput",
+      "sourceInput", "titleInput", "enabledInput", "infoInput", "showExpLabelsInput",
+      "legendShowInput", "legendPositionInput",
+      "primaryAxisFields", "yTitleInput", "xTitleInput", "yScaleModeInput",
+      "yMinorUnitInput", "yScaleRangeField", "yScaleMinInput", "yScaleMaxInput", "yReverseInput",
+      "ignoreSeriesInput", "extraSeriesInput",
+      "secondaryAxisFields", "secondaryKindInput", "secondaryColumnField", "secondaryColumnInput",
+      "secondaryHeaderField", "secondaryHeaderInput", "secondaryFallbackInput",
+      "secondarySpectralFields", "secondarySeriesInput",
+      "secondaryAxisOptions", "secondaryTitleInput", "secondaryScaleModeInput",
+      "secondaryScaleRangeField", "secondaryScaleMinInput", "secondaryScaleMaxInput",
+      "secondaryMajorUnitInput", "secondaryMinorUnitInput", "secondaryColorInput", "secondaryReverseInput",
+      "chartFields", "jsonOutput", "toast", "drawer", "toggleDrawer", "closeDrawer",
+      "drawerTabJson", "drawerTabDefaults", "drawerTabPresets",
+      "drawerPaneJson", "drawerPaneDefaults", "drawerPanePresets",
+      "addPresetRow", "resetDefaultsBtn", "presetTableBody",
+      ...GLOBAL_DEFAULT_FIELDS.map(([id]) => id),
+      "undoBtn", "redoBtn",
+      "selectAllVisible", "clearSelection", "fitView", "alignLeft",
+      "alignCenter", "alignRight", "alignTop", "alignMiddle", "alignBottom",
+      "sameWidth", "sameHeight", "distributeHorizontal", "distributeVertical"
+    ].forEach((id) => {
+      el[id] = document.getElementById(id);
+    });
+
+    function populateFixedOptions() {
+      setSelectOptions(el.sourceInput, CHART_SOURCE_OPTIONS);
+      setSelectOptions(el.secondaryColumnInput, TEMPERATURE_AXIS_OPTIONS);
+      setSelectOptions(
+        el.secondaryHeaderInput,
+        TEMPERATURE_AXIS_OPTIONS.map((item) => ({ value: item.label, label: item.label }))
+      );
+      setSelectOptions(el.secondarySeriesInput, SPECTRAL_SERIES_OPTIONS);
+    }
+
+    function setSelectOptions(select, options) {
+      select.innerHTML = "";
+      options.forEach((item) => {
+        const option = document.createElement("option");
+        option.value = item.value;
+        option.textContent = item.label;
+        select.appendChild(option);
+      });
+    }
+
+    function ensureSelectOption(select, value, label = value) {
+      const text = String(value ?? "");
+      if (!text) return;
+      const exists = Array.from(select.options).some((option) => option.value === text);
+      if (exists) return;
+      const option = document.createElement("option");
+      option.value = text;
+      option.textContent = `${label} (当前)`;
+      select.appendChild(option);
+    }
+
+    function selectedMultiValues(select) {
+      return Array.from(select.selectedOptions).map((option) => option.value);
+    }
+
+    function setMultiSelectValues(select, values) {
+      const set = new Set((values || []).map((item) => String(item)));
+      set.forEach((value) => ensureSelectOption(select, value));
+      Array.from(select.options).forEach((option) => {
+        option.selected = set.has(option.value);
+      });
+    }
+
+    function optionLabel(options, value) {
+      const text = String(value ?? "");
+      const option = options.find((item) => item.value === text);
+      return option ? option.label : "";
+    }
+
+    function temperatureAxisLabel(value) {
+      return optionLabel(TEMPERATURE_AXIS_OPTIONS, value) || String(value ?? "");
+    }
+
+    function clone(value) {
+      return JSON.parse(JSON.stringify(value));
+    }
+
+    /* ---------- History (Undo/Redo) ---------- */
+
+    function pushHistory() {
+      state.history.past.push(JSON.stringify(state.config));
+      if (state.history.past.length > HISTORY_LIMIT) state.history.past.shift();
+      state.history.future.length = 0;
+      updateUndoRedoButtons();
+    }
+
+    function undo() {
+      if (!state.history.past.length) return;
+      state.history.future.push(JSON.stringify(state.config));
+      state.config = JSON.parse(state.history.past.pop());
+      setSelection(state.selection, state.selected);
+      updateUndoRedoButtons();
+      setStatus("已撤销");
+    }
+
+    function redo() {
+      if (!state.history.future.length) return;
+      state.history.past.push(JSON.stringify(state.config));
+      state.config = JSON.parse(state.history.future.pop());
+      setSelection(state.selection, state.selected);
+      updateUndoRedoButtons();
+      setStatus("已重做");
+    }
+
+    function updateUndoRedoButtons() {
+      el.undoBtn.disabled = !state.history.past.length;
+      el.redoBtn.disabled = !state.history.future.length;
+    }
+
+    /* ---------- Config / selection helpers ---------- */
+
+    function currentCharts() {
+      if (!Array.isArray(state.config[state.collection])) {
+        state.config[state.collection] = [];
+      }
+      return state.config[state.collection];
+    }
+
+    function normalizeAnnotation(key, raw) {
+      const source = raw && typeof raw === "object" ? raw : {};
+      const isNested = source.bounds && typeof source.bounds === "object";
+      const bounds = normalizeBounds(isNested ? source.bounds : source);
+      const isTitle = key === "title_box" || key === "duplicate_title_box";
+      const isRemark = key === "remark_box" || key === "classic_remark_box";
+      const defaultKind = isTitle ? "title" : isRemark ? "remark" : "text";
+      const defaultMode = key === "remark_box" ? "default" : key === "classic_remark_box" ? "classic" : "all";
+      const defaultFill = isTitle ? "#FFFF00" : null;
+      const defaultAlign = isTitle ? "left" : "center";
+
+      return {
+        kind: source.kind || defaultKind,
+        mode: source.mode || defaultMode,
+        text: source.text !== undefined ? String(source.text) : "",
+        bounds,
+        fill_color: "fill_color" in source ? (source.fill_color || null) : defaultFill,
+        font_name: source.font_name || "Times New Roman",
+        font_size: Number(source.font_size || 40),
+        alignment: source.alignment || defaultAlign
+      };
+    }
+
+    function normalizeConfig(config) {
+      const next = clone(config || {});
+      next.version = next.version || 1;
+      next.defaults = { ...clone(DEFAULT_STYLE), ...(next.defaults || {}) };
+      next.defaults.legend = { ...DEFAULT_STYLE.legend, ...(next.defaults.legend || {}) };
+      if (!Array.isArray(next.secondary_axis_presets)) {
+        next.secondary_axis_presets = clone(DEFAULT_SECONDARY_AXIS_PRESETS);
+      }
+
+      const rawAnnotations = next.annotations || {};
+      next.annotations = {};
+      Object.keys(rawAnnotations).forEach((key) => {
+        next.annotations[key] = normalizeAnnotation(key, rawAnnotations[key]);
+      });
+
+      next.charts = flattenLegacyDuplicates(Array.isArray(next.charts) ? next.charts : []);
+      next.classic_charts = flattenLegacyDuplicates(Array.isArray(next.classic_charts) ? next.classic_charts : []);
+      [...next.charts, ...next.classic_charts].forEach((chart) => {
+        delete chart.temp_correlation;
+        chart.bounds = normalizeBounds(chart.bounds);
+      });
+      return next;
+    }
+
+    function flattenLegacyDuplicates(charts) {
+      const output = [];
+      charts.forEach((chart) => {
+        const duplicate = chart?.duplicate;
+        if (!(duplicate && duplicate.enabled)) {
+          const item = clone(chart);
+          delete item.duplicate;
+          output.push(item);
+          return;
+        }
+
+        if (!duplicate.delete_original) {
+          const original = clone(chart);
+          delete original.duplicate;
+          output.push(original);
+        }
+
+        const copy = clone(chart);
+        delete copy.duplicate;
+        copy.bounds = normalizeBounds(duplicate.bounds || chart.bounds);
+        copy.key = uniqueChartKey(copy.key || copy.source || "chart", output);
+        if (duplicate.ignore_series !== undefined) {
+          copy.ignore_series = Array.isArray(duplicate.ignore_series) ? duplicate.ignore_series : [];
+        }
+        if (duplicate.extra_series !== undefined) {
+          copy.extra_series = clone(duplicate.extra_series || []);
+        }
+        output.push(copy);
+      });
+      return output;
+    }
+
+    function normalizeBounds(bounds) {
+      const source = bounds || {};
+      return {
+        left: Number(source.left || 0),
+        top: Number(source.top || 0),
+        width: Math.max(1, Number(source.width || 700)),
+        height: Math.max(1, Number(source.height || 400))
+      };
+    }
+
+    function annotationBoundsOf(item) {
+      if (!item || typeof item !== "object") return null;
+      return item.bounds && typeof item.bounds === "object" ? item.bounds : item;
+    }
+
+    function selectionKey(selection) {
+      if (!selection) return "";
+      return selection.type === "annotation"
+        ? `annotation:${selection.key}`
+        : `chart:${selection.index}`;
+    }
+
+    function sameSelection(left, right) {
+      return selectionKey(left) === selectionKey(right);
+    }
+
+    function isSelected(selection) {
+      return state.selection.some((item) => sameSelection(item, selection));
+    }
+
+    function cleanSelection(selection = state.selection) {
+      return selection.filter((item) => Boolean(boundsOf(item)));
+    }
+
+    function setSelection(selection, primary) {
+      const seen = new Set();
+      state.selection = cleanSelection(selection).filter((item) => {
+        const key = selectionKey(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      state.selected = primary && boundsOf(primary) ? primary : (state.selection[state.selection.length - 1] || null);
+      render();
+    }
+
+    function select(selection, additive = false) {
+      if (!additive) {
+        setSelection([selection], selection);
+        return;
+      }
+      if (isSelected(selection)) {
+        setSelection(state.selection.filter((item) => !sameSelection(item, selection)));
+      } else {
+        setSelection([...state.selection, selection], selection);
+      }
+    }
+
+    function boundsOf(selection = state.selected) {
+      if (!selection) return null;
+      if (selection.type === "annotation") {
+        return annotationBoundsOf(state.config.annotations?.[selection.key]);
+      }
+      return currentCharts()[selection.index]?.bounds || null;
+    }
+
+    function selectedAnnotation() {
+      if (state.selected?.type !== "annotation" || selectedItems().length !== 1) return null;
+      return state.config.annotations?.[state.selected.key] || null;
+    }
+
+    function selectedChart() {
+      if (state.selected?.type !== "chart" || selectedItems().length !== 1) return null;
+      return currentCharts()[state.selected.index] || null;
+    }
+
+    function selectedItems() {
+      return cleanSelection().map((selection) => ({
+        selection,
+        bounds: boundsOf(selection),
+        chart: selection.type === "chart" ? currentCharts()[selection.index] : null
+      }));
+    }
+
+    function allVisibleSelections() {
+      const annotations = Object.keys(state.config.annotations || {}).map((key) => ({ type: "annotation", key }));
+      const charts = currentCharts().map((_, index) => ({ type: "chart", index }));
+      return [...annotations, ...charts];
+    }
+
+    /* ---------- Toast ---------- */
+
+    function setStatus(message, type = "info") {
+      if (!message) {
+        el.toast.classList.remove("show");
+        return;
+      }
+      el.toast.textContent = message;
+      el.toast.classList.toggle("error", type === "error");
+      el.toast.classList.add("show");
+      clearTimeout(state.toastTimer);
+      state.toastTimer = setTimeout(() => el.toast.classList.remove("show"), 2400);
+    }
+
+    /* ---------- Render ---------- */
+
+    const dualSources = [
+      {value:"Doppler", label:"多普勒"},
+      {value:"WeightedDiff", label:"1550 − k × 1050"},
+      {value:"Vitals", label:"血压与心率"}
+    ];
+    const pairInput = document.getElementById("pairInput");
+    const kInput = document.getElementById("kInput");
+    for (let i=1;i<5;i++) for (let j=i+1;j<=5;j++) {
+      pairInput.add(new Option("D"+i+j, String(i)+j));
+    }
+
+    function loadTemplate(template) {
+      state.config = normalizeConfig(template);
+      state.selection = [];
+      state.selected = null;
+      render();
+      fitView();
+    }
+
+    function readTemplate() {
+      if (el.jsonOutput.value !== JSON.stringify(state.config, null, 2)) {
+        throw Error("请先应用 JSON 修改，再应用到当前实验");
+      }
+      return clone(state.config);
+    }
+
+    function render() {
+      state.selection = cleanSelection();
+      if (state.selected && !boundsOf(state.selected)) {
+        state.selected = state.selection[state.selection.length - 1] || null;
+      }
+      renderLists();
+      renderBoard();
+      renderInspector();
+      renderGlobalDefaults();
+      renderPresetsTable();
+      renderValidationPanel();
+      syncJson();
+      updateUndoRedoButtons();
+    }
+
+    function renderLists() {
+      el.annotationList.innerHTML = "";
+      Object.entries(state.config.annotations || {}).forEach(([key, item]) => {
+        el.annotationList.appendChild(makeListItem(
+          { type: "annotation", key }, key, item.kind || "annotation", false
+        ));
+      });
+
+      el.chartList.innerHTML = "";
+      currentCharts().forEach((chart, index) => {
+        el.chartList.appendChild(makeListItem(
+          { type: "chart", index },
+          chart.title || chart.source || `图表 ${index + 1}`,
+          chart.source || "chart",
+          chart.enabled === false
+        ));
+      });
+    }
+
+    function makeListItem(selection, title, badge, disabled) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `item${isSelected(selection) ? " active" : ""}${disabled ? " disabled-item" : ""}`;
+      const dotClass = selection.type === "annotation" ? "annotation" : "chart";
+      button.innerHTML =
+        `<span class="item-dot ${dotClass}"></span>` +
+        `<small>${escapeHtml(title)}</small>` +
+        `<span class="badge">${escapeHtml(badge)}</span>`;
+      button.addEventListener("click", (event) => select(selection, event.shiftKey || event.ctrlKey || event.metaKey));
+      return button;
+    }
+
+    function renderBoard() {
+      const rects = [];
+      Object.entries(state.config.annotations || {}).forEach(([key, item]) => {
+        rects.push({
+          selection: { type: "annotation", key },
+          bounds: annotationBoundsOf(item),
+          label: key,
+          axisLabel: item.text ? item.text : (item.kind ? `[${item.kind}]` : ""),
+          className: "annotation",
+          disabled: false
+        });
+      });
+      currentCharts().forEach((chart, index) => {
+        rects.push({
+          selection: { type: "chart", index },
+          bounds: chart.bounds,
+          label: chart.source || chart.title || `图表 ${index + 1}`,
+          axisLabel: secondaryAxisLabel(chart),
+          className: "chart",
+          disabled: chart.enabled === false
+        });
+      });
+
+      const maxRight = Math.max(1600, ...rects.map((item) => item.bounds.left + item.bounds.width + 180));
+      const maxBottom = Math.max(1200, ...rects.map((item) => item.bounds.top + item.bounds.height + 180));
+      el.layoutBoard.style.width = `${maxRight * state.scale}px`;
+      el.layoutBoard.style.height = `${maxBottom * state.scale}px`;
+      el.layoutBoard.innerHTML = "";
+
+      rects.forEach((item) => {
+        const rect = document.createElement("div");
+        rect.className = `rect ${item.className}${item.disabled ? " disabled" : ""}${isSelected(item.selection) ? " selected" : ""}`;
+        rect.style.left = `${item.bounds.left * state.scale}px`;
+        rect.style.top = `${item.bounds.top * state.scale}px`;
+        rect.style.width = `${item.bounds.width * state.scale}px`;
+        rect.style.height = `${item.bounds.height * state.scale}px`;
+        rect.dataset.selection = JSON.stringify(item.selection);
+        const axisHtml = item.axisLabel
+          ? `<span class="axis-badge">${escapeHtml(item.axisLabel)}</span>`
+          : "";
+        rect.innerHTML = `<div class="rect-label"><strong>${escapeHtml(item.label)}</strong>${axisHtml}</div><div class="resize-handle"></div>`;
+        rect.addEventListener("pointerdown", onRectPointerDown);
+        el.layoutBoard.appendChild(rect);
+      });
+
+      if (state.marquee) renderMarquee();
+    }
+
+    function renderInspector() {
+      const items = selectedItems();
+      const oneItem = items.length === 1 ? items[0] : null;
+      const annotation = selectedAnnotation();
+      const chart = selectedChart();
+      const bounds = oneItem?.bounds || null;
+
+      el.selectionTitle.textContent = items.length > 1
+        ? `${items.length} 个对象`
+        : oneItem ? selectionLabel(oneItem.selection) : "属性";
+      el.selectionKind.textContent = items.length > 1 ? "多选" : selectedTypeLabel();
+      el.selectionCount.textContent = `已选 ${items.length}`;
+
+      [el.leftInput, el.topInput, el.widthInput, el.heightInput].forEach((input) => {
+        input.disabled = !bounds;
+      });
+      el.leftInput.value = bounds ? round(bounds.left) : "";
+      el.topInput.value = bounds ? round(bounds.top) : "";
+      el.widthInput.value = bounds ? round(bounds.width) : "";
+      el.heightInput.value = bounds ? round(bounds.height) : "";
+
+      el.annotationFields.style.display = annotation ? "grid" : "none";
+      if (annotation) {
+        el.annotationKindInput.value = annotation.kind || "text";
+        el.annotationModeInput.value = annotation.mode || "all";
+        el.annotationTextInput.value = annotation.text || "";
+        el.annotationFillInput.value = annotation.fill_color || "";
+        el.annotationFontSizeInput.value = annotation.font_size ?? 40;
+        el.annotationAlignInput.value = annotation.alignment || "center";
+      }
+
+      el.chartFields.style.display = chart ? "grid" : "none";
+      if (chart) {
+        const dual = state.config.template_type === "dual_probe" && state.collection === "charts";
+        setSelectOptions(el.sourceInput, dual ? CHART_SOURCE_OPTIONS.concat(dualSources) : CHART_SOURCE_OPTIONS);
+        document.getElementById("weightedFields").hidden = chart.source !== "WeightedDiff";
+        pairInput.value = chart.pair || "35";
+        kInput.value = (chart.coefficients ?? [1,1.5,2]).join(", ");
+        const hints = {Vitals:"主轴：心率、舒张压；副轴：收缩压。按各自记录时间绘制。",
+                       Doppler:"没有有效多普勒数据时自动跳过。"};
+        const fixed = Object.hasOwn(hints, chart.source);
+        document.getElementById("specialHint").textContent = fixed ? hints[chart.source] : "";
+        el.secondaryKindInput.closest(".field-card").style.display = fixed ? "none" : "";
+        el.extraSeriesInput.disabled = fixed;
+        ensureSelectOption(el.sourceInput, chart.source || "");
+        el.sourceInput.value = chart.source || "";
+        el.titleInput.value = chart.title || "";
+        el.enabledInput.checked = chart.enabled !== false;
+        el.infoInput.checked = Boolean(chart.info);
+        el.showExpLabelsInput.checked = chart.show_exp_labels !== undefined
+          ? Boolean(chart.show_exp_labels)
+          : DEFAULT_EXP_LABEL_SOURCES.has(chart.source);
+
+        const defaultLegend = state.config.defaults?.legend || DEFAULT_STYLE.legend;
+        const legend = { ...defaultLegend, ...(chart.legend || {}) };
+        el.legendShowInput.checked = legend.show !== false;
+        el.legendPositionInput.value = legend.position || "bottom";
+
+        renderPrimaryAxes(chart);
+        renderSecondaryAxis(chart);
+
+        el.ignoreSeriesInput.value = (chart.ignore_series || []).join(",");
+        el.extraSeriesInput.value = JSON.stringify(chart.extra_series || [], null, 2);
+      }
+    }
+
+    function renderPrimaryAxes(chart) {
+      const yAxis = chart.y_axis || {};
+      const xAxis = chart.x_axis || {};
+      const yScale = yAxis.scale || { mode: "auto" };
+      const yMode = yScale.mode === "fixed" ? "fixed" : "auto";
+
+      el.yTitleInput.value = yAxis.title || "";
+      el.xTitleInput.value = xAxis.title || "";
+      el.yScaleModeInput.value = yMode;
+      el.yScaleMinInput.value = yScale.min ?? "";
+      el.yScaleMaxInput.value = yScale.max ?? "";
+      el.yMinorUnitInput.value = yAxis.minor_unit ?? "";
+      el.yReverseInput.checked = Boolean(yAxis.reverse);
+      el.yScaleRangeField.style.display = yMode === "fixed" ? "grid" : "none";
+    }
+
+    function updatePrimaryAxes() {
+      const chart = selectedChart();
+      if (!chart) return;
+      pushHistory();
+
+      const yAxis = { ...(chart.y_axis || {}) };
+      const yTitle = el.yTitleInput.value.trim();
+      if (yTitle) yAxis.title = yTitle; else delete yAxis.title;
+      if (el.yScaleModeInput.value === "fixed") {
+        yAxis.scale = buildScaleObject("fixed", el.yScaleMinInput.value, el.yScaleMaxInput.value);
+      } else {
+        delete yAxis.scale;
+      }
+      const minorUnit = parseOptionalNumber(el.yMinorUnitInput.value);
+      if (minorUnit !== undefined) yAxis.minor_unit = minorUnit; else delete yAxis.minor_unit;
+      if (el.yReverseInput.checked) yAxis.reverse = true; else delete yAxis.reverse;
+      if (Object.keys(yAxis).length) chart.y_axis = yAxis;
+      else delete chart.y_axis;
+
+      const xTitle = el.xTitleInput.value.trim();
+      if (xTitle) {
+        chart.x_axis = { ...(chart.x_axis || {}), title: xTitle };
+      } else if (chart.x_axis) {
+        delete chart.x_axis.title;
+        if (Object.keys(chart.x_axis).length === 0) delete chart.x_axis;
+      }
+
+      render();
+    }
+
+    function buildScaleObject(mode, minRaw, maxRaw) {
+      const scale = { mode };
+      if (mode === "fixed") {
+        const minVal = parseOptionalNumber(minRaw);
+        const maxVal = parseOptionalNumber(maxRaw);
+        if (minVal !== undefined) scale.min = minVal;
+        if (maxVal !== undefined) scale.max = maxVal;
+      }
+      return scale;
+    }
+
+    function selectionLabel(selection) {
+      if (!selection) return "";
+      if (selection.type === "annotation") return selection.key;
+      const chart = currentCharts()[selection.index];
+      return chart?.title || chart?.source || `图表 ${selection.index + 1}`;
+    }
+
+    function selectedTypeLabel() {
+      if (!state.selected) return "未选择";
+      return state.selected.type === "annotation" ? "标注" : "图表";
+    }
+
+    /* ---------- Secondary axis (combined dropdown + scale/title/style) ---------- */
+
+    function secondaryAxisForDisplay(chart) {
+      if (chart?.secondary_axis && typeof chart.secondary_axis === "object") {
+        return chart.secondary_axis;
+      }
+      if (Array.isArray(chart?.temp)) {
+        return { enabled: true, source: "spectral", series: chart.temp };
+      }
+      if (chart?.temp !== undefined && String(chart.temp).trim() !== "" && String(chart.temp).trim() !== "0") {
+        return {
+          enabled: true,
+          source: "temperature",
+          match: { type: "column", value: chart.temp }
+        };
+      }
+      return { enabled: false, source: "none" };
+    }
+
+    function axisKind(axis) {
+      if (!axis || !axis.enabled || axis.source === "none") return "none";
+      if (["glucose", "core_temperature"].includes(axis.source)) return axis.source;
+      if (axis.source === "spectral") return "spectral";
+      if (axis.source === "temperature") {
+        const matchType = axis.match?.type === "header" ? "header" : "column";
+        return matchType === "header" ? "temp_header" : "temp_col";
+      }
+      return "none";
+    }
+
+    function renderSecondaryAxis(chart) {
+      const axis = secondaryAxisForDisplay(chart);
+      const kind = axisKind(axis);
+      el.secondaryKindInput.value = kind;
+
+      const match = axis.match || {};
+      const columnValue = kind === "temp_col" ? String(match.value ?? "") : "";
+      const headerValue = kind === "temp_header" ? String(match.value ?? "") : "";
+      ensureSelectOption(el.secondaryColumnInput, columnValue, temperatureAxisLabel(columnValue));
+      ensureSelectOption(el.secondaryHeaderInput, headerValue);
+      el.secondaryColumnInput.value = columnValue;
+      el.secondaryHeaderInput.value = headerValue;
+      el.secondaryFallbackInput.value = kind === "temp_header" ? (match.fallback_column ?? "") : "";
+      setMultiSelectValues(el.secondarySeriesInput, kind === "spectral" && Array.isArray(axis.series) ? axis.series : []);
+
+      const scale = axis.scale || { mode: "preset" };
+      const scaleMode = ["preset", "auto", "fixed"].includes(scale.mode) ? scale.mode : "preset";
+      el.secondaryTitleInput.value = axis.title || "";
+      el.secondaryScaleModeInput.value = scaleMode;
+      el.secondaryScaleMinInput.value = scale.min ?? "";
+      el.secondaryScaleMaxInput.value = scale.max ?? "";
+      el.secondaryMajorUnitInput.value = axis.major_unit ?? "";
+      el.secondaryMinorUnitInput.value = axis.minor_unit ?? "";
+      el.secondaryColorInput.value = axis.color ?? (kind === "glucose" ? "#FF0000" : "");
+      el.secondaryReverseInput.checked = axis.reverse !== undefined ? Boolean(axis.reverse) : (kind === "glucose");
+
+      updateSecondaryFieldVisibility();
+    }
+
+    function formatScaleBadge(scale) {
+      if (!scale || scale.mode === "preset") return "";
+      if (scale.mode === "auto") return " [自动]";
+      if (scale.mode === "fixed") {
+        const lo = scale.min !== undefined && scale.min !== null ? scale.min : "auto";
+        const hi = scale.max !== undefined && scale.max !== null ? scale.max : "auto";
+        return ` [${lo}~${hi}]`;
+      }
+      return "";
+    }
+
+    function secondaryAxisLabel(chart) {
+      if (chart.source === "Vitals") return "主轴：心率、舒张压 / 副轴：收缩压";
+      if (chart.source === "Doppler") return "多普勒 · 无数据跳过";
+      if (chart.source === "WeightedDiff") return "D" + (chart.pair || "35") + " · k = " + (chart.coefficients || [1,1.5,2]).join(", ") + (chart.secondary_axis?.enabled && chart.secondary_axis.source === "glucose" ? " / Y2: 血糖" : "");
+      const axis = secondaryAxisForDisplay(chart);
+      if (!axis.enabled || axis.source === "none") return "";
+
+      const rangeSuffix = formatScaleBadge(axis.scale);
+      if (axis.title && String(axis.title).trim()) {
+        return `Y2: ${axis.title.trim()}${rangeSuffix}`;
+      }
+      if (axis.source === "core_temperature") return `Y2: 腋下核心温度${rangeSuffix}`;
+      if (axis.source === "glucose") return `Y2: 血糖${rangeSuffix}`;
+
+      if (axis.source === "temperature") {
+        const match = axis.match || {};
+        if (match.type === "header" && String(match.value || "").trim()) return `Y2: ${match.value}${rangeSuffix}`;
+        if (match.type === "column" && String(match.value ?? "").trim()) return `Y2: ${temperatureAxisLabel(match.value)}${rangeSuffix}`;
+        return `Y2: 温度${rangeSuffix}`;
+      }
+
+      if (axis.source === "spectral") {
+        const series = Array.isArray(axis.series) ? axis.series.filter(Boolean) : [];
+        return (series.length ? `Y2: ${series.join(", ")}` : "Y2: 光谱") + rangeSuffix;
+      }
+      return "";
+    }
+
+    function updateSecondaryFieldVisibility() {
+      const kind = el.secondaryKindInput.value;
+      const scaleMode = el.secondaryScaleModeInput.value;
+      el.secondaryColumnField.style.display = kind === "temp_col" ? "block" : "none";
+      el.secondaryHeaderField.style.display = kind === "temp_header" ? "grid" : "none";
+      el.secondarySpectralFields.style.display = kind === "spectral" ? "block" : "none";
+      el.secondaryAxisOptions.style.display = kind === "none" ? "none" : "grid";
+      el.secondaryScaleRangeField.style.display = kind !== "none" && scaleMode === "fixed" ? "grid" : "none";
+    }
+
+    function updateSecondaryAxis(kindChanged = false) {
+      const chart = selectedChart();
+      if (!chart) return;
+      pushHistory();
+      const kind = el.secondaryKindInput.value;
+      if (kind === "none") {
+        chart.secondary_axis = { enabled: false, source: "none" };
+      } else {
+        let axis;
+        if (kind === "temp_col") {
+          axis = {
+            enabled: true,
+            source: "temperature",
+            match: { type: "column", value: parseNumberLike(el.secondaryColumnInput.value || TEMPERATURE_AXIS_OPTIONS[0].value) }
+          };
+        } else if (kind === "temp_header") {
+          const match = { type: "header", value: el.secondaryHeaderInput.value || TEMPERATURE_AXIS_OPTIONS[0].label };
+          const fallback = parseOptionalNumber(el.secondaryFallbackInput.value);
+          if (fallback !== undefined) match.fallback_column = fallback;
+          axis = { enabled: true, source: "temperature", match };
+        } else if (kind === "glucose" || kind === "core_temperature") {
+          axis = { enabled: true, source: kind };
+        } else if (kind === "spectral") {
+          axis = {
+            enabled: true,
+            source: "spectral",
+            series: selectedMultiValues(el.secondarySeriesInput)
+          };
+        }
+
+        const secTitle = el.secondaryTitleInput.value.trim();
+        if (secTitle) axis.title = secTitle;
+        const scaleMode = el.secondaryScaleModeInput.value || "preset";
+        if (scaleMode !== "preset") {
+          axis.scale = buildScaleObject(scaleMode, el.secondaryScaleMinInput.value, el.secondaryScaleMaxInput.value);
+        }
+
+        const majorUnit = parseOptionalNumber(el.secondaryMajorUnitInput.value);
+        const minorUnit = parseOptionalNumber(el.secondaryMinorUnitInput.value);
+        if (majorUnit !== undefined) axis.major_unit = majorUnit;
+        if (minorUnit !== undefined) axis.minor_unit = minorUnit;
+        if (chart.secondary_axis?.number_format) axis.number_format = chart.secondary_axis.number_format;
+
+        const defaultReverse = kind === "glucose";
+        const defaultColor = kind === "glucose" ? "#FF0000" : "";
+        const reverse = kindChanged ? defaultReverse : el.secondaryReverseInput.checked;
+        let color = el.secondaryColorInput.value.trim();
+        if (kindChanged) {
+          color = kind === "glucose" ? (color || "#FF0000") : (color === "#FF0000" ? "" : color);
+        }
+        if (reverse !== defaultReverse) axis.reverse = reverse;
+        if (color && color !== defaultColor) axis.color = color;
+
+        chart.secondary_axis = axis;
+      }
+      if ("temp" in chart) delete chart.temp;
+      render();
+    }
+
+    /* ---------- Global defaults & presets ---------- */
+
+    function ensureDefaultsObject() {
+      if (!state.config.defaults || typeof state.config.defaults !== "object") {
+        state.config.defaults = clone(DEFAULT_STYLE);
+      }
+      return state.config.defaults;
+    }
+
+    function renderGlobalDefaults() {
+      const d = { ...DEFAULT_STYLE, ...(state.config.defaults || {}) };
+      GLOBAL_DEFAULT_FIELDS.forEach(([id, key]) => {
+        el[id].value = d[key] ?? DEFAULT_STYLE[key];
+      });
+    }
+
+    function updateGlobalDefaults() {
+      pushHistory();
+      const d = ensureDefaultsObject();
+      GLOBAL_DEFAULT_FIELDS.forEach(([id, key, type]) => {
+        if (type === "number") {
+          const num = parseOptionalNumber(el[id].value);
+          d[key] = num !== undefined ? num : DEFAULT_STYLE[key];
+        } else {
+          d[key] = el[id].value.trim() || DEFAULT_STYLE[key];
+        }
+      });
+      render();
+    }
+
+    function resetGlobalDefaults() {
+      pushHistory();
+      state.config.defaults = clone(DEFAULT_STYLE);
+      render();
+      setStatus("已恢复默认全局样式");
+    }
+
+    function renderPresetsTable() {
+      const presets = Array.isArray(state.config.secondary_axis_presets)
+        ? state.config.secondary_axis_presets
+        : [];
+      el.presetTableBody.innerHTML = "";
+      presets.forEach((preset, index) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><input type="text" data-field="match" value="${escapeHtml(preset.match ?? "")}"></td>
+          <td><input type="number" step="any" data-field="min" value="${escapeHtml(preset.min ?? "")}"></td>
+          <td><input type="number" step="any" data-field="max" value="${escapeHtml(preset.max ?? "")}"></td>
+          <td><input type="number" step="any" data-field="max_floor" value="${escapeHtml(preset.max_floor ?? "")}"></td>
+          <td><input type="number" step="any" data-field="max_pad" value="${escapeHtml(preset.max_pad ?? "")}"></td>
+          <td><button type="button" class="danger" data-delete="${index}">删除</button></td>
+        `;
+        tr.querySelectorAll("input").forEach((input) => {
+          input.addEventListener("change", () => {
+            pushHistory();
+            const field = input.dataset.field;
+            if (field === "match") {
+              preset.match = input.value.trim();
+            } else {
+              const num = parseOptionalNumber(input.value);
+              if (num === undefined) delete preset[field];
+              else preset[field] = num;
+            }
+            render();
+          });
+        });
+        tr.querySelector("button[data-delete]").addEventListener("click", () => {
+          pushHistory();
+          state.config.secondary_axis_presets.splice(index, 1);
+          render();
+        });
+        el.presetTableBody.appendChild(tr);
+      });
+    }
+
+    function addPresetRow() {
+      pushHistory();
+      if (!Array.isArray(state.config.secondary_axis_presets)) {
+        state.config.secondary_axis_presets = [];
+      }
+      state.config.secondary_axis_presets.push({ match: "新关键字", min: 0, max: 1 });
+      render();
+    }
+
+    function switchDrawerTab(tab) {
+      state.drawerTab = tab;
+      const tabs = {
+        json: [el.drawerPaneJson, el.drawerTabJson, el.applyJson],
+        defaults: [el.drawerPaneDefaults, el.drawerTabDefaults, el.resetDefaultsBtn],
+        presets: [el.drawerPanePresets, el.drawerTabPresets, el.addPresetRow]
+      };
+      Object.entries(tabs).forEach(([name, [pane, btn, action]]) => {
+        const active = name === tab;
+        pane.style.display = active ? "block" : "none";
+        btn.classList.toggle("tab-active", active);
+        action.style.display = active ? "inline-block" : "none";
+      });
+    }
+
+    function renderValidationPanel() {
+      const messages = validateConfig(state.config);
+      if (!messages.length) {
+        el.validationPanel.innerHTML = '<div class="validation-ok">未发现基础校验问题</div>';
+        return;
+      }
+      el.validationPanel.innerHTML = `<ul>${messages
+        .map((item) => `<li class="${item.type === "warning" ? "validation-warning" : "validation-error"}">${escapeHtml(item.text)}</li>`)
+        .join("")}</ul>`;
+    }
+
+    function syncJson() {
+      el.jsonOutput.value = JSON.stringify(state.config, null, 2);
+    }
+
+    function updateSelectedBounds() {
+      const bounds = boundsOf();
+      if (!bounds) return;
+      pushHistory();
+      bounds.left = Number(el.leftInput.value || 0);
+      bounds.top = Number(el.topInput.value || 0);
+      bounds.width = Math.max(1, Number(el.widthInput.value || 1));
+      bounds.height = Math.max(1, Number(el.heightInput.value || 1));
+      render();
+    }
+
+    function updateSelectedAnnotation() {
+      const annotation = selectedAnnotation();
+      if (!annotation) return;
+      pushHistory();
+      annotation.kind = el.annotationKindInput.value;
+      annotation.mode = el.annotationModeInput.value;
+      annotation.text = el.annotationTextInput.value;
+      const fill = el.annotationFillInput.value.trim();
+      annotation.fill_color = fill || null;
+      annotation.font_size = Math.max(6, Number(el.annotationFontSizeInput.value || 40));
+      annotation.alignment = el.annotationAlignInput.value;
+      render();
+    }
+
+    function validateConfig(config) {
+      const messages = [];
+      Object.entries(config.annotations || {}).forEach(([key, item]) => {
+        validateBounds(annotationBoundsOf(item), `annotations.${key}`, messages);
+      });
+      (Array.isArray(config.secondary_axis_presets) ? config.secondary_axis_presets : []).forEach((preset, index) => {
+        const label = `secondary_axis_presets[${index}]`;
+        if (!String(preset?.match || "").trim()) {
+          messages.push({ type: "error", text: `${label}: match 不能为空` });
+        }
+        if (preset?.min !== undefined && preset?.min !== null &&
+            preset?.max !== undefined && preset?.max !== null && Number(preset.min) >= Number(preset.max)) {
+          messages.push({ type: "error", text: `${label}: min 必须小于 max` });
+        }
+      });
+      ["charts", "classic_charts"].forEach((collection) => {
+        (Array.isArray(config[collection]) ? config[collection] : []).forEach((chart, index) => {
+          const label = `${collection}[${index}]`;
+          if (!String(chart.source || "").trim()) messages.push({ type: "error", text: `${label}: 数据源不能为空` });
+          if (!String(chart.title || "").trim()) messages.push({ type: "error", text: `${label}: 标题不能为空` });
+          if (chart.duplicate) messages.push({ type: "warning", text: `${label}: 包含旧 duplicate 字段，可迁移为普通图表` });
+          validateBounds(chart.bounds, `${label}.bounds`, messages);
+          validateAxisScale(chart.y_axis?.scale, `${label}.y_axis.scale`, messages, false);
+          validateAxisUnits(chart.y_axis, `${label}.y_axis`, messages);
+          validateSecondaryAxis(chart.secondary_axis, `${label}.secondary_axis`, messages);
+        });
+      });
+      return messages;
+    }
+
+    function validateAxisUnits(axis, label, messages) {
+      if (!axis || typeof axis !== "object") return;
+      ["major_unit", "minor_unit"].forEach((unitKey) => {
+        const val = axis[unitKey];
+        if (val !== undefined && val !== null && (!Number.isFinite(Number(val)) || Number(val) <= 0)) {
+          messages.push({ type: "error", text: `${label}.${unitKey}: 必须大于 0` });
+        }
+      });
+    }
+
+    function validateBounds(bounds, label, messages) {
+      if (!bounds || typeof bounds !== "object") {
+        messages.push({ type: "error", text: `${label}: bounds 缺失` });
+        return;
+      }
+      ["left", "top", "width", "height"].forEach((name) => {
+        if (!Number.isFinite(Number(bounds[name]))) {
+          messages.push({ type: "error", text: `${label}.${name}: 必须是数字` });
+        }
+      });
+      if (Number(bounds.width) <= 0) messages.push({ type: "error", text: `${label}.width: 必须大于 0` });
+      if (Number(bounds.height) <= 0) messages.push({ type: "error", text: `${label}.height: 必须大于 0` });
+    }
+
+    function validateAxisScale(scale, label, messages, allowPreset) {
+      if (!scale || typeof scale !== "object") return;
+      const allowed = allowPreset ? ["preset", "auto", "fixed"] : ["auto", "fixed"];
+      if (scale.mode && !allowed.includes(scale.mode)) {
+        messages.push({ type: "error", text: `${label}.mode: 必须是 ${allowed.join(" / ")}` });
+      }
+      if (scale.mode === "fixed" && scale.min !== undefined && scale.min !== null &&
+          scale.max !== undefined && scale.max !== null && Number(scale.min) >= Number(scale.max)) {
+        messages.push({ type: "error", text: `${label}: min 必须小于 max` });
+      }
+    }
+
+    function validateSecondaryAxis(axis, label, messages) {
+      if (!axis || typeof axis !== "object" || axis.enabled === false || axis.source === "none") return;
+      const source = axis.source || "none";
+      if (!["temperature", "glucose", "core_temperature", "spectral"].includes(source)) {
+        messages.push({ type: "error", text: `${label}.source: 必须是 temperature、glucose 或 spectral` });
+        return;
+      }
+      if (source === "temperature") {
+        const match = axis.match || {};
+        if (match.type === "column") {
+          if (!Number.isFinite(Number(match.value)) || Number(match.value) <= 0) {
+            messages.push({ type: "error", text: `${label}.match.value: 按列号匹配时必须是正数` });
+          }
+        } else if (match.type === "header") {
+          if (!String(match.value || "").trim()) {
+            messages.push({ type: "error", text: `${label}.match.value: 按表头匹配时不能为空` });
+          }
+          if (match.fallback_column !== undefined &&
+              (!Number.isFinite(Number(match.fallback_column)) || Number(match.fallback_column) <= 0)) {
+            messages.push({ type: "error", text: `${label}.match.fallback_column: 必须是正数` });
+          }
+        } else {
+          messages.push({ type: "error", text: `${label}.match.type: 必须是 column 或 header` });
+        }
+      }
+      if (source === "spectral" && (!Array.isArray(axis.series) || axis.series.length === 0)) {
+        messages.push({ type: "error", text: `${label}.series: 光谱序列至少需要一项` });
+      }
+      validateAxisScale(axis.scale, `${label}.scale`, messages, true);
+      validateAxisUnits(axis, label, messages);
+    }
+
+    /* ---------- Board interaction ---------- */
+
+    function boardPointFromEvent(event) {
+      const rect = el.layoutBoard.getBoundingClientRect();
+      return {
+        left: Math.max(0, (event.clientX - rect.left) / state.scale),
+        top: Math.max(0, (event.clientY - rect.top) / state.scale)
+      };
+    }
+
+    function marqueeBounds(marquee = state.marquee) {
+      const left = Math.min(marquee.start.left, marquee.end.left);
+      const top = Math.min(marquee.start.top, marquee.end.top);
+      const right = Math.max(marquee.start.left, marquee.end.left);
+      const bottom = Math.max(marquee.start.top, marquee.end.top);
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    }
+
+    function renderMarquee() {
+      const bounds = marqueeBounds();
+      const rect = document.createElement("div");
+      rect.className = "selection-marquee";
+      rect.style.left = `${bounds.left * state.scale}px`;
+      rect.style.top = `${bounds.top * state.scale}px`;
+      rect.style.width = `${bounds.width * state.scale}px`;
+      rect.style.height = `${bounds.height * state.scale}px`;
+      el.layoutBoard.appendChild(rect);
+    }
+
+    function intersectsBounds(bounds, box) {
+      return bounds.left < box.right &&
+        bounds.left + bounds.width > box.left &&
+        bounds.top < box.bottom &&
+        bounds.top + bounds.height > box.top;
+    }
+
+    function startMarqueeSelection(pending) {
+      if (state.pendingMarquee !== pending) return;
+      state.pendingMarquee = null;
+      state.marquee = {
+        pointerId: pending.pointerId,
+        start: pending.start,
+        end: pending.start,
+        additive: pending.additive,
+        baseSelection: pending.baseSelection
+      };
+      renderBoard();
+    }
+
+    function updateMarqueeSelection(event) {
+      if (!state.marquee || event.pointerId !== state.marquee.pointerId) return;
+      event.preventDefault();
+      state.marquee.end = boardPointFromEvent(event);
+      const box = marqueeBounds();
+      const selected = allVisibleSelections().filter((selection) => {
+        const bounds = boundsOf(selection);
+        return bounds && intersectsBounds(bounds, box);
+      });
+      const baseSelection = state.marquee.additive ? state.marquee.baseSelection : [];
+      setSelection([...baseSelection, ...selected], selected[selected.length - 1] || baseSelection[baseSelection.length - 1] || null);
+    }
+
+    function onBoardPointerDown(event) {
+      if (event.button !== 0 || event.target !== el.layoutBoard) return;
+      event.preventDefault();
+      el.boardShell.focus();
+      const pending = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        start: boardPointFromEvent(event),
+        additive: event.shiftKey || event.ctrlKey || event.metaKey,
+        baseSelection: state.selection.map((item) => ({ ...item }))
+      };
+      state.pendingMarquee = pending;
+      window.addEventListener("pointermove", onBoardPointerMove);
+      window.addEventListener("pointerup", onBoardPointerUp);
+      window.addEventListener("pointercancel", onBoardPointerUp);
+    }
+
+    function onBoardPointerMove(event) {
+      if (state.marquee) {
+        updateMarqueeSelection(event);
+        return;
+      }
+      if (!state.pendingMarquee || event.pointerId !== state.pendingMarquee.pointerId) return;
+      const dx = event.clientX - state.pendingMarquee.startX;
+      const dy = event.clientY - state.pendingMarquee.startY;
+      if (Math.hypot(dx, dy) > MARQUEE_START_PX) {
+        startMarqueeSelection(state.pendingMarquee);
+        updateMarqueeSelection(event);
+      }
+    }
+
+    function onBoardPointerUp(event) {
+      if (state.pendingMarquee && event.pointerId !== state.pendingMarquee.pointerId) return;
+      if (state.marquee && event.pointerId !== state.marquee.pointerId) return;
+      const hadPending = Boolean(state.pendingMarquee);
+      const hadMarquee = Boolean(state.marquee);
+      const additive = Boolean(state.pendingMarquee?.additive || state.marquee?.additive);
+      cancelMarqueeSelection(hadMarquee);
+      if (hadPending && !hadMarquee && !additive) clearSelection();
+    }
+
+    function cancelMarqueeSelection(shouldRender) {
+      state.pendingMarquee = null;
+      state.marquee = null;
+      window.removeEventListener("pointermove", onBoardPointerMove);
+      window.removeEventListener("pointerup", onBoardPointerUp);
+      window.removeEventListener("pointercancel", onBoardPointerUp);
+      if (shouldRender) render();
+    }
+
+    function onRectPointerDown(event) {
+      event.preventDefault();
+      el.boardShell.focus();
+      const rect = event.currentTarget;
+      const selection = JSON.parse(rect.dataset.selection);
+      const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+      if (additive) {
+        select(selection, true);
+        if (!isSelected(selection) || !boundsOf(selection)) return;
+      } else if (!isSelected(selection)) {
+        setSelection([selection], selection);
+      } else {
+        state.selected = selection;
+      }
+
+      const bounds = boundsOf(selection);
+      if (!bounds) return;
+      const mode = event.target.classList.contains("resize-handle") ? "resize" : "move";
+      const items = mode === "resize" ? [{ selection, bounds }] : selectedItems();
+
+      pushHistory();
+      state.drag = {
+        mode,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        moved: false,
+        items: items.map((item) => ({
+          selection: item.selection,
+          startBounds: clone(item.bounds)
+        }))
+      };
+      window.addEventListener("pointermove", onRectPointerMove);
+      window.addEventListener("pointerup", onRectPointerUp);
+      window.addEventListener("pointercancel", onRectPointerUp);
+      renderLists();
+      renderInspector();
+      syncJson();
+    }
+
+    function onRectPointerMove(event) {
+      if (!state.drag) return;
+      if (event.pointerId !== state.drag.pointerId) return;
+      event.preventDefault();
+      const dx = (event.clientX - state.drag.startX) / state.scale;
+      const dy = (event.clientY - state.drag.startY) / state.scale;
+      if (dx !== 0 || dy !== 0) state.drag.moved = true;
+
+      state.drag.items.forEach((item) => {
+        const bounds = boundsOf(item.selection);
+        if (!bounds) return;
+        if (state.drag.mode === "resize") {
+          bounds.width = snap(Math.max(20, item.startBounds.width + dx));
+          bounds.height = snap(Math.max(20, item.startBounds.height + dy));
+        } else {
+          bounds.left = snap(Math.max(0, item.startBounds.left + dx));
+          bounds.top = snap(Math.max(0, item.startBounds.top + dy));
+        }
+      });
+
+      renderBoard();
+      renderInspector();
+      syncJson();
+    }
+
+    function onRectPointerUp(event) {
+      if (state.drag && event.pointerId !== state.drag.pointerId) return;
+      window.removeEventListener("pointermove", onRectPointerMove);
+      window.removeEventListener("pointerup", onRectPointerUp);
+      window.removeEventListener("pointercancel", onRectPointerUp);
+      const moved = state.drag?.moved;
+      state.drag = null;
+      if (!moved && state.history.past.length) {
+        state.history.past.pop();
+        updateUndoRedoButtons();
+      }
+      render();
+    }
+
+    function handleBoardKeyDown(event) {
+      if (isTypingTarget(event.target)) return;
+      const ctrl = event.ctrlKey || event.metaKey;
+
+      if (ctrl && !event.shiftKey && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        undo();
+        return;
+      }
+      if (ctrl && (event.key.toLowerCase() === "y" || (event.shiftKey && event.key.toLowerCase() === "z"))) {
+        event.preventDefault();
+        redo();
+        return;
+      }
+      if (ctrl && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        selectAllVisible();
+        return;
+      }
+      if (ctrl && event.key.toLowerCase() === "c") {
+        if (selectedItems().length) {
+          event.preventDefault();
+          duplicateSelectedObjects();
+        }
+        return;
+      }
+      if (event.key === "Escape") {
+        clearSelection();
+        return;
+      }
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        deleteSelected();
+        return;
+      }
+
+      const directions = {
+        ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+        ArrowUp: [0, -1], ArrowDown: [0, 1]
+      };
+      const direction = directions[event.key];
+      if (!direction) return;
+
+      const items = selectedItems();
+      if (!items.length) return;
+      const baseStep = Math.max(1, Number(el.nudgeStepInput.value || 1));
+      const step = event.shiftKey ? baseStep * 10 : baseStep;
+      pushHistory();
+      items.forEach((item) => {
+        item.bounds.left = Math.max(0, round(item.bounds.left + direction[0] * step));
+        item.bounds.top = Math.max(0, round(item.bounds.top + direction[1] * step));
+      });
+      event.preventDefault();
+      render();
+    }
+
+    function isTypingTarget(target) {
+      return target instanceof HTMLInputElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable;
+    }
+
+    /* ---------- Layout actions ---------- */
+
+    function alignSelection(mode) {
+      const items = selectedItems();
+      if (items.length < 2) return;
+      pushHistory();
+      const box = selectionBoundsBox(items);
+      items.forEach((item) => {
+        if (mode === "left") item.bounds.left = box.left;
+        if (mode === "center") item.bounds.left = box.left + (box.width - item.bounds.width) / 2;
+        if (mode === "right") item.bounds.left = box.right - item.bounds.width;
+        if (mode === "top") item.bounds.top = box.top;
+        if (mode === "middle") item.bounds.top = box.top + (box.height - item.bounds.height) / 2;
+        if (mode === "bottom") item.bounds.top = box.bottom - item.bounds.height;
+        item.bounds.left = snap(Math.max(0, item.bounds.left));
+        item.bounds.top = snap(Math.max(0, item.bounds.top));
+      });
+      render();
+    }
+
+    function resizeSelection(mode) {
+      const items = selectedItems();
+      if (items.length < 2) return;
+      pushHistory();
+      const reference = boundsOf(state.selected) || items[0].bounds;
+      items.forEach((item) => {
+        if (mode === "width") item.bounds.width = reference.width;
+        if (mode === "height") item.bounds.height = reference.height;
+      });
+      render();
+    }
+
+    function distributeSelection(axis) {
+      const items = selectedItems();
+      if (items.length < 3) return;
+      pushHistory();
+      const sorted = [...items].sort((a, b) => axis === "horizontal"
+        ? a.bounds.left - b.bounds.left
+        : a.bounds.top - b.bounds.top);
+      const first = sorted[0].bounds;
+      const last = sorted[sorted.length - 1].bounds;
+      const start = axis === "horizontal" ? first.left : first.top;
+      const end = axis === "horizontal" ? last.left + last.width : last.top + last.height;
+      const totalSize = sorted.reduce((sum, item) => sum + (axis === "horizontal" ? item.bounds.width : item.bounds.height), 0);
+      const gap = (end - start - totalSize) / (sorted.length - 1);
+      let cursor = start;
+      sorted.forEach((item) => {
+        if (axis === "horizontal") {
+          item.bounds.left = snap(Math.max(0, cursor));
+          cursor += item.bounds.width + gap;
+        } else {
+          item.bounds.top = snap(Math.max(0, cursor));
+          cursor += item.bounds.height + gap;
+        }
+      });
+      render();
+    }
+
+    function selectionBoundsBox(items = selectedItems()) {
+      const left = Math.min(...items.map((item) => item.bounds.left));
+      const top = Math.min(...items.map((item) => item.bounds.top));
+      const right = Math.max(...items.map((item) => item.bounds.left + item.bounds.width));
+      const bottom = Math.max(...items.map((item) => item.bounds.top + item.bounds.height));
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    }
+
+    function duplicateSelectedObjects() {
+      const items = selectedItems();
+      if (!items.length) return;
+      pushHistory();
+      const offset = Math.max(20, Number(el.snapSizeInput.value || 10) * 2);
+      const nextSelection = [];
+      const charts = currentCharts();
+
+      items.forEach((item) => {
+        if (item.selection.type === "chart" && item.chart) {
+          const copy = clone(item.chart);
+          delete copy.duplicate;
+          delete copy.temp_correlation;
+          copy.bounds = {
+            ...normalizeBounds(copy.bounds),
+            left: normalizeBounds(copy.bounds).left + offset,
+            top: normalizeBounds(copy.bounds).top + offset
+          };
+          copy.key = uniqueChartKey(copy.key || copy.source || "chart", charts);
+          if (copy.title) copy.title = `${copy.title} 副本`;
+          charts.push(copy);
+          nextSelection.push({ type: "chart", index: charts.length - 1 });
+        }
+        if (item.selection.type === "annotation") {
+          const source = state.config.annotations[item.selection.key];
+          const key = uniqueKey(item.selection.key || "annotation");
+          const copy = normalizeAnnotation(key, clone(source));
+          copy.bounds.left += offset;
+          copy.bounds.top += offset;
+          state.config.annotations[key] = copy;
+          nextSelection.push({ type: "annotation", key });
+        }
+      });
+
+      setSelection(nextSelection, nextSelection[nextSelection.length - 1]);
+    }
+
+    function selectAllVisible() {
+      const all = allVisibleSelections();
+      setSelection(all, all[all.length - 1]);
+    }
+
+    function clearSelection() {
+      setSelection([], null);
+    }
+
+    function fitView() {
+      const items = allVisibleSelections()
+        .map((selection) => ({ selection, bounds: boundsOf(selection) }))
+        .filter((item) => item.bounds);
+      if (!items.length) return;
+      const box = selectionBoundsBox(items);
+      const widthScale = (el.boardShell.clientWidth - 80) / Math.max(1, box.right + 180);
+      const heightScale = (el.boardShell.clientHeight - 80) / Math.max(1, box.bottom + 180);
+      state.scale = Math.max(0.12, Math.min(0.8, widthScale, heightScale));
+      el.zoomInput.value = String(state.scale);
+      renderBoard();
+    }
+
+    function applyLegacyDuplicateMigration() {
+      pushHistory();
+      state.config[state.collection] = flattenLegacyDuplicates(currentCharts()).map((chart) => {
+        delete chart.temp_correlation;
+        chart.bounds = normalizeBounds(chart.bounds);
+        return chart;
+      });
+      setSelection([], null);
+      setStatus("旧副图配置已迁移");
+    }
+
+    function snap(value) {
+      if (!el.snapInput.checked) return round(value);
+      const size = Math.max(1, Number(el.snapSizeInput.value || 1));
+      return Math.round(value / size) * size;
+    }
+
+    function round(value) {
+      return Math.round(Number(value) * 100) / 100;
+    }
+
+    function parseNumberLike(value) {
+      const text = String(value || "").trim();
+      if (!text) return "";
+      const number = Number(text);
+      return Number.isFinite(number) ? number : text;
+    }
+
+    function parseOptionalNumber(value) {
+      const text = String(value ?? "").trim();
+      if (!text) return undefined;
+      const number = Number(text);
+      return Number.isFinite(number) ? number : undefined;
+    }
+
+    function addChart() {
+      pushHistory();
+      const charts = currentCharts();
+      const index = charts.length;
+      const source = CHART_SOURCE_OPTIONS[0].value;
+      charts.push({
+        source,
+        key: uniqueChartKey(source, charts),
+        title: source,
+        info: false,
+        bounds: {
+          left: 400 + (index % 4) * 720,
+          top: 400 + Math.floor(index / 4) * 420,
+          width: 700,
+          height: 400
+        }
+      });
+      select({ type: "chart", index });
+    }
+
+    function addAnnotation() {
+      pushHistory();
+      const key = uniqueKey("annotation");
+      state.config.annotations[key] = {
+        kind: "text",
+        mode: "all",
+        text: "自定义标注",
+        bounds: { left: 400, top: 300, width: 700, height: 120 },
+        fill_color: null,
+        font_name: "Times New Roman",
+        font_size: 40,
+        alignment: "center"
+      };
+      select({ type: "annotation", key });
+    }
+
+    function deleteSelected() {
+      const items = selectedItems();
+      if (!items.length) return;
+      pushHistory();
+      const chartIndexes = items
+        .filter((item) => item.selection.type === "chart")
+        .map((item) => item.selection.index)
+        .sort((a, b) => b - a);
+      const annotationKeys = items
+        .filter((item) => item.selection.type === "annotation")
+        .map((item) => item.selection.key);
+
+      chartIndexes.forEach((index) => currentCharts().splice(index, 1));
+      annotationKeys.forEach((key) => delete state.config.annotations[key]);
+      setSelection([], null);
+    }
+
+    function uniqueKey(prefix) {
+      let index = 1;
+      let key = `${prefix}_${index}`;
+      while (state.config.annotations[key]) {
+        index += 1;
+        key = `${prefix}_${index}`;
+      }
+      return key;
+    }
+
+    function uniqueChartKey(base, charts = currentCharts()) {
+      const cleanBase = String(base || "chart").replace(/\s+/g, "_");
+      const used = new Set(charts.map((chart) => String(chart.key || "")));
+      let index = 1;
+      let key = `${cleanBase}_copy`;
+      while (used.has(key)) {
+        index += 1;
+        key = `${cleanBase}_copy_${index}`;
+      }
+      return key;
+    }
+
+    function updateChartSeriesFields() {
+      const chart = selectedChart();
+      if (!chart) return;
+      pushHistory();
+      chart.ignore_series = el.ignoreSeriesInput.value
+        .split(",")
+        .map((item) => Number(item.trim()))
+        .filter((item) => Number.isFinite(item) && item > 0);
+      try {
+        chart.extra_series = JSON.parse(el.extraSeriesInput.value || "[]");
+        render();
+      } catch (error) {
+        setStatus(error.message, "error");
+      }
+    }
+
+    function applyJsonText() {
+      try {
+        pushHistory();
+        state.config = normalizeConfig(JSON.parse(el.jsonOutput.value));
+        const firstAnnotation = Object.keys(state.config.annotations)[0];
+        setSelection(firstAnnotation ? [{ type: "annotation", key: firstAnnotation }] : [], firstAnnotation ? { type: "annotation", key: firstAnnotation } : null);
+        setStatus("JSON 已加载");
+        return true;
+      } catch (error) {
+        state.history.past.pop();
+        updateUndoRedoButtons();
+        setStatus(error.message, "error");
+        return false;
+      }
+    }
+
+    function copyJson() {
+      navigator.clipboard.writeText(el.jsonOutput.value)
+        .then(() => setStatus("JSON 已复制"))
+        .catch((error) => setStatus(error.message, "error"));
+    }
+
+    async function openJsonFile() {
+      try {
+        if (window.showOpenFilePicker) {
+          const [fileHandle] = await window.showOpenFilePicker({
+            multiple: false,
+            types: JSON_FILE_TYPES
+          });
+          const file = await fileHandle.getFile();
+          await loadJsonFile(file, fileHandle);
+        } else {
+          el.jsonFile.click();
+        }
+      } catch (error) {
+        if (error.name !== "AbortError") setStatus(error.message, "error");
+      }
+    }
+
+    async function loadJsonFile(file, fileHandle = null) {
+      el.jsonOutput.value = await file.text();
+      if (!applyJsonText()) return;
+      state.fileHandle = fileHandle;
+      state.fileName = file.name || "chart_config.json";
+      setStatus(`已打开 ${state.fileName}`);
+    }
+
+    async function handleJsonInputChange() {
+      const file = el.jsonFile.files?.[0];
+      if (!file) return;
+      await loadJsonFile(file, null);
+      el.jsonFile.value = "";
+    }
+
+    async function ensureWritePermission(fileHandle) {
+      if (!fileHandle.queryPermission || !fileHandle.requestPermission) return true;
+      const options = { mode: "readwrite" };
+      if (await fileHandle.queryPermission(options) === "granted") return true;
+      return await fileHandle.requestPermission(options) === "granted";
+    }
+
+    async function writeJsonFile(fileHandle, content) {
+      if (!await ensureWritePermission(fileHandle)) {
+        throw new Error("未获得文件写入权限");
+      }
+      const writable = await fileHandle.createWritable();
+      await writable.write(content);
+      await writable.close();
+    }
+
+    async function saveJson() {
+      if (!state.fileHandle) {
+        await saveJsonAs();
+        return;
+      }
+      try {
+        await writeJsonFile(state.fileHandle, el.jsonOutput.value);
+        setStatus(`已保存 ${state.fileName}`);
+      } catch (error) {
+        if (error.name !== "AbortError") setStatus(error.message, "error");
+      }
+    }
+
+    async function saveJsonAs() {
+      try {
+        if (window.showSaveFilePicker) {
+          const fileHandle = await window.showSaveFilePicker({
+            suggestedName: state.fileName || "chart_config.json",
+            types: JSON_FILE_TYPES
+          });
+          await writeJsonFile(fileHandle, el.jsonOutput.value);
+          state.fileHandle = fileHandle;
+          state.fileName = fileHandle.name || "chart_config.json";
+          setStatus(`已保存 ${state.fileName}`);
+        } else {
+          downloadJson(state.fileName);
+          setStatus("浏览器不支持直接另存为，已下载 JSON");
+        }
+      } catch (error) {
+        if (error.name !== "AbortError") setStatus(error.message, "error");
+      }
+    }
+
+    function downloadJson(fileName = "chart_config.json") {
+      const blob = new Blob([el.jsonOutput.value], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName || "chart_config.json";
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function toggleDrawer(force) {
+      const collapsed = el.drawer.classList.contains("collapsed");
+      const next = force === undefined ? !collapsed : !force;
+      el.drawer.classList.toggle("collapsed", next);
+    }
+
+    function bindEvents() {
+      el.chartCollection.addEventListener("change", () => {
+        state.collection = el.chartCollection.value;
+        setSelection([], null);
+      });
+
+      el.zoomInput.addEventListener("input", () => {
+        state.scale = Number(el.zoomInput.value);
+        renderBoard();
+      });
+
+      el.layoutBoard.addEventListener("pointerdown", onBoardPointerDown);
+      document.addEventListener("keydown", handleBoardKeyDown);
+
+      [el.leftInput, el.topInput, el.widthInput, el.heightInput].forEach((input) => {
+        input.addEventListener("change", updateSelectedBounds);
+      });
+
+      [
+        el.annotationKindInput,
+        el.annotationModeInput,
+        el.annotationTextInput,
+        el.annotationFillInput,
+        el.annotationFontSizeInput,
+        el.annotationAlignInput
+      ].forEach((input) => input.addEventListener("change", updateSelectedAnnotation));
+
+      function bindChartField(input, apply) {
+        input.addEventListener("change", () => {
+          const chart = selectedChart();
+          if (!chart) return;
+          pushHistory();
+          apply(chart);
+          render();
+        });
+      }
+
+      bindChartField(pairInput, chart => { chart.pair = pairInput.value; });
+      bindChartField(kInput, chart => {
+        const ks = kInput.value.trim().split(/[,，、;；\s]+/).filter(Boolean).map(Number);
+        if (!ks.length || ks.length>32 || ks.some(k=>!Number.isFinite(k)||Math.abs(k)>1e12) || new Set(ks).size!==ks.length) {
+          alert("请输入 1–32 个不重复的数字，绝对值不超过 10¹²");
+          return;
+        }
+        chart.coefficients = ks;
+      });
+      bindChartField(el.sourceInput, (chart) => {
+        chart.source = el.sourceInput.value.trim();
+        if (!chart.key) chart.key = chart.source;
+      });
+      bindChartField(el.titleInput, (chart) => { chart.title = el.titleInput.value; });
+      bindChartField(el.enabledInput, (chart) => { chart.enabled = el.enabledInput.checked; });
+      bindChartField(el.infoInput, (chart) => { chart.info = el.infoInput.checked; });
+      bindChartField(el.showExpLabelsInput, (chart) => { chart.show_exp_labels = el.showExpLabelsInput.checked; });
+      [el.legendShowInput, el.legendPositionInput].forEach((input) => {
+        bindChartField(input, (chart) => {
+          chart.legend = { show: el.legendShowInput.checked, position: el.legendPositionInput.value };
+        });
+      });
+
+      [
+        el.yTitleInput,
+        el.xTitleInput,
+        el.yScaleModeInput,
+        el.yScaleMinInput,
+        el.yScaleMaxInput,
+        el.yMinorUnitInput,
+        el.yReverseInput
+      ].forEach((input) => input.addEventListener("change", updatePrimaryAxes));
+
+      el.ignoreSeriesInput.addEventListener("change", updateChartSeriesFields);
+      el.extraSeriesInput.addEventListener("change", updateChartSeriesFields);
+
+      el.secondaryKindInput.addEventListener("change", () => updateSecondaryAxis(true));
+      [
+        el.secondaryScaleModeInput,
+        el.secondaryColumnInput,
+        el.secondaryHeaderInput,
+        el.secondaryFallbackInput,
+        el.secondarySeriesInput,
+        el.secondaryTitleInput,
+        el.secondaryScaleMinInput,
+        el.secondaryScaleMaxInput,
+        el.secondaryMajorUnitInput,
+        el.secondaryMinorUnitInput,
+        el.secondaryColorInput,
+        el.secondaryReverseInput
+      ].forEach((input) => input.addEventListener("change", () => updateSecondaryAxis(false)));
+
+      GLOBAL_DEFAULT_FIELDS.forEach(([id]) => el[id].addEventListener("change", updateGlobalDefaults));
+
+      el.resetDefaultsBtn.addEventListener("click", resetGlobalDefaults);
+      el.addPresetRow.addEventListener("click", addPresetRow);
+
+      el.openJson.addEventListener("click", openJsonFile);
+      el.jsonFile.addEventListener("change", handleJsonInputChange);
+
+      el.applyJson.addEventListener("click", applyJsonText);
+      el.addChart.addEventListener("click", addChart);
+      el.duplicateSelection.addEventListener("click", duplicateSelectedObjects);
+      el.addAnnotation.addEventListener("click", addAnnotation);
+      el.deleteSelected.addEventListener("click", deleteSelected);
+      el.flattenDuplicates.addEventListener("click", applyLegacyDuplicateMigration);
+      el.copyJson.addEventListener("click", copyJson);
+      el.saveJson.addEventListener("click", saveJson);
+      el.saveJsonAs.addEventListener("click", saveJsonAs);
+
+      el.undoBtn.addEventListener("click", undo);
+      el.redoBtn.addEventListener("click", redo);
+      el.toggleDrawer.addEventListener("click", () => {
+        switchDrawerTab("json");
+        toggleDrawer();
+      });
+      el.openGlobalSettings.addEventListener("click", () => {
+        switchDrawerTab("presets");
+        toggleDrawer(true);
+      });
+      el.closeDrawer.addEventListener("click", () => toggleDrawer(false));
+
+      el.drawerTabJson.addEventListener("click", () => switchDrawerTab("json"));
+      el.drawerTabDefaults.addEventListener("click", () => switchDrawerTab("defaults"));
+      el.drawerTabPresets.addEventListener("click", () => switchDrawerTab("presets"));
+
+      el.selectAllVisible.addEventListener("click", selectAllVisible);
+      el.clearSelection.addEventListener("click", clearSelection);
+      el.fitView.addEventListener("click", fitView);
+      el.alignLeft.addEventListener("click", () => alignSelection("left"));
+      el.alignCenter.addEventListener("click", () => alignSelection("center"));
+      el.alignRight.addEventListener("click", () => alignSelection("right"));
+      el.alignTop.addEventListener("click", () => alignSelection("top"));
+      el.alignMiddle.addEventListener("click", () => alignSelection("middle"));
+      el.alignBottom.addEventListener("click", () => alignSelection("bottom"));
+      el.sameWidth.addEventListener("click", () => resizeSelection("width"));
+      el.sameHeight.addEventListener("click", () => resizeSelection("height"));
+      el.distributeHorizontal.addEventListener("click", () => distributeSelection("horizontal"));
+      el.distributeVertical.addEventListener("click", () => distributeSelection("vertical"));
+    }
+
+    populateFixedOptions();
+    bindEvents();
+    switchDrawerTab("json");
+    updateUndoRedoButtons();
+    render();
+  </script>
+</body>
+</html>

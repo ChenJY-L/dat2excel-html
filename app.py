@@ -1,7 +1,6 @@
 """Data2Excel shared laboratory workspace."""
 import io
 import json
-import math
 import os
 import re
 import shutil
@@ -17,6 +16,7 @@ from flask import Flask, abort, g, jsonify, request, send_file
 
 import doppler
 import engine
+from measurements import RECORDS, validate_records
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PROBES = ("75M24", "75M25", "75M34", "75M22", "75M31", "75M33")
@@ -45,11 +45,7 @@ def validate(p):
         for s in group["segments"]:
             engine._parse_clock(s["start"])
             engine._parse_clock(s["target"])
-    for point in p["glucose"]:
-        if point["time"]:
-            engine._parse_clock(point["time"])
-        if point["value"] != "":
-            check(math.isfinite(float(point["value"])), "血糖值无效")
+    validate_records(p)
     settings = p["settings"]
     check(int(settings["cycle"]) >= 1 and float(settings["gap"]) > 0, "周期与分段阈值必须为正数")
     return ids
@@ -161,6 +157,14 @@ def create_app(storage=None):
             doc["files"].setdefault(kind, []).append(name)
         return doc
 
+    @app.route("/api/chart-template", methods=["GET", "POST"])
+    def chart_template():
+        if request.method == "GET":
+            return jsonify(json.loads(exporter.DEFAULT_TEMPLATE.read_text("utf-8-sig")))
+        import excel_plot
+        excel_plot.prepare(request.json)
+        return jsonify(ok=True)
+
     @app.get("/")
     def index():
         return app.send_static_file("index.html")
@@ -190,7 +194,7 @@ def create_app(storage=None):
     @app.post("/api/projects")
     def new():
         pid = uuid.uuid4().hex
-        data = dict(subject="", groups=[], glucose=[], notes="", doppler={"fc": .005, "offset": 0},
+        data = dict(subject="", groups=[], **{key: [] for key in RECORDS}, notes="", doppler={"fc": .005, "offset": 0},
                     settings=dict(auto=True, cycle=1, gap=engine.DEFAULT_GAP_SECONDS, ogtt=True))
         with g.db:
             g.db.execute("INSERT INTO projects VALUES (?,1,?,NULL,NULL)", (pid, encode(data)))
@@ -295,9 +299,7 @@ def create_app(storage=None):
                                 for r in results])
             for group, result in zip(p["groups"], results):
                 group["segments"] = result["segments"]
-            for point in p["glucose"]:
-                check(point["time"] and point["value"] != "", "请补全血糖时间和值或删除空行")
-                point["value"] = float(point["value"])
+            validate_records(p, exporting=True)
             if (folder / "doppler").exists():
                 report(14, "正在处理多普勒数据")
                 doppler.attach(next((folder / "doppler").iterdir()), p["doppler"], results)

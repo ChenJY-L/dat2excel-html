@@ -64,7 +64,7 @@ DEFAULT_STYLE = {
 
 DEFAULT_SECONDARY_AXIS_PRESETS = [
     {"match": "TC1实际温度", "min": 28, "max_floor": 30, "max_pad": 1},
-    {"match": "功率", "min": 0, "max": 1},
+    {"match": "功率"},
     {"match": "Default", "min": 20, "max_floor": 25, "max_pad": 1},
 ]
 
@@ -559,8 +559,8 @@ def _normalize_secondary_axis(axis, legacy_temp):
                 normalized_match = {"type": "column", "value": int(column)}
             return {"enabled": True, "source": "temperature", "match": normalized_match, **extras}
 
-        if source == "glucose":
-            return {"enabled": True, "source": "glucose", **extras}
+        if source in ("glucose", "core_temperature"):
+            return {"enabled": True, "source": source, **extras}
 
         if source == "spectral":
             series = axis.get("series", legacy_temp if isinstance(legacy_temp, list) else [])

@@ -1,7 +1,9 @@
+import json
 import os
 import unittest
 from unittest.mock import patch
 
+import chart_config
 import exporter
 import excel_plot
 from test_exporter import _staging, inspect_book
@@ -23,6 +25,15 @@ def sample():
 
 
 class NativeTests(unittest.TestCase):
+    def test_power_axis_uses_excel_auto_bounds(self):
+        template = json.loads(exporter.DEFAULT_TEMPLATE.read_text(encoding="utf-8"))
+        for source in (template, {}):
+            presets = chart_config.get_secondary_axis_presets(source)
+            for name in ("设置功率", "加热功率"):
+                scale = chart_config.resolve_axis_scale(
+                    {"mode": "preset"}, name, [-0.1, 1.5], presets)
+                self.assertEqual(scale, {"min": None, "max": None})
+
     def test_schedule_and_remarks(self):
         events, remarks = excel_plot._parse_notes(
             "10:00:01：开始\n加热：10:00:03-10:00:10\n10:00:12 结束\n"
@@ -71,6 +82,56 @@ class NativeTests(unittest.TestCase):
                         self.assertEqual(events[0].Points(2).DataLabel.Text, "开始")
                         self.assertEqual(events[1].Points(6).DataLabel.Text, "加热")
 
+    def test_fourth_row(self):
+        project, results = sample()
+        project["heartRate"] = [{"time": "10:00:05", "value": 70}]
+        project["bloodPressure"] = [
+            {"time": "10:00:00", "sbp": 120, "dbp": 80},
+            {"time": "10:01:00", "sbp": 125, "dbp": 82}]
+        results[0]["doppler"] = {"通道1": [None, 0, 4], "空": [None]*3}
+        results[0]["series"]["Diff35 1050"] = [0, .02, None]
+        with _staging() as folder, patch("excel_plot.render") as render:
+            exporter.export(project, results, folder)
+            _, plan, writer = render.call_args.args[0][0]
+        dop, weighted, vitals = plan[1][-3:]
+        self.assertEqual([(c["source"], c["bounds"]["left"], c["bounds"]["top"])
+                          for c, *_ in (dop, weighted, vitals)],
+                         [("Doppler", 400, 1600), ("WeightedDiff", 1100, 1600),
+                          ("Vitals", 1800, 1600)])
+        self.assertEqual([s[0] for s in dop[1]], ["通道1"])
+        self.assertEqual([s[0] for s in weighted[1]],
+                         ["Diff35 1550-1×1050", "Diff35 1550-1.5×1050", "Diff35 1550-2×1050"])
+        values = writer.keywords["tables"]["差分吸光度"][1][weighted[1][1][0]]
+        self.assertAlmostEqual(values[1], -.02)
+        self.assertIsNone(values[2])
+        self.assertEqual([s[0] for s in vitals[1]], ["心率", "舒张压"])
+        self.assertEqual(vitals[1][0][1][0], ["心率", 1, 0, 1, 0])
+        self.assertEqual(vitals[2][0][:2], ("收缩压", (["血压", 1, 0, 2, 0], ["血压", 1, 1, 2, 1])))
+
+    def test_dual_layout_and_notes(self):
+        project, results = sample()
+        project.update(coreTemperature=[dict(time="10:01", value=36.6), dict(time="10:00", value=36.5)],
+                       tdcRecords=[dict(time="10:01", value=0)], feltTemperature="偏热", specialNotes="换姿势")
+        results[0]["temperature"].update({"Default3": [30]*3, "TC1实际输出功率": [1]*3})
+        with _staging() as folder, patch("excel_plot.render") as render:
+            exporter.export(project, results, folder)
+            for _, plan, writer in render.call_args.args[0][:2]:
+                grid = {(c["bounds"]["left"], c["bounds"]["top"]): (c["source"], [s[0] for s in alt])
+                        for c, _, alt, *_ in plan[1]}
+                self.assertEqual(grid[400, 400], ("Diff23", ["Default3"]))
+                self.assertEqual(grid[400, 800], ("Diff34", ["腋下核心温度"]))
+                self.assertEqual(writer.keywords["tables"]["腋下核心温度"][1]["腋下核心温度"], [36.5, 36.6])
+                self.assertEqual(grid[400, 1200], ("Diff1219", ["血糖"]))
+                self.assertEqual(grid[1100, 1200], ("Diff1550-Diff1050", ["TC1实际输出功率"]))
+                self.assertEqual(grid[1100, 1600], ("WeightedDiff", ["血糖"]))
+                self.assertNotIn((1800, 400), grid)
+                self.assertEqual(grid[1800, 800], ("Diff35 1050", ["TC1实际温度"]))
+                self.assertEqual(grid[1800, 1200], ("Diff35 1550-1050", ["血糖"]))
+                self.assertEqual(grid[2500, 800], ("1219", ["TC1实际输出功率"]))
+                box = next(item for item in plan[3] if item["kind"] == "remark")
+                self.assertEqual(chart_config.get_bounds(box), (2500, 1600, 700, 400))
+                self.assertEqual(plan[4], "TDC：10:01 0\n体感温度：偏热\n特殊情况：换姿势\n测试")
+
     def test_plan(self):
         with _staging() as folder, patch("excel_plot.render") as render:
             exporter.export(*sample(), folder)
@@ -78,29 +139,55 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(len(jobs), 3)
             target, plans = jobs[0][1][:2]
             self.assertEqual(target, "差分吸光度")
-            self.assertEqual(len(plans), 24)
+            self.assertEqual(len(plans), 25)
             self.assertEqual(len(plans[0][1]), 6)
-            self.assertEqual(plans[0][2][0][1][0], ["血糖", 1, 0, 2, 0])
-            self.assertEqual(plans[1][2][0][1][1], ["温度数据", 1, 11, 3, 11])
+            self.assertEqual(plans[0][2], [])  # 相对高度留给手动补充
+            self.assertEqual(plans[1][2][0][1][1], ["温度数据", 1, 2, 3, 2])
+            self.assertEqual(plans[-1][2][0][1][0], ["血糖", 1, 0, 2, 0])
             self.assertEqual([x[0].split()[0] for x in plans[5][1]],
                              ["Diff12", "Diff23", "Diff34", "Diff45", "Diff35"])
             self.assertEqual(len(jobs[2][1][1]), 2)
 
     @unittest.skipUnless(os.getenv("TEST_DESKTOP_EXCEL") == "1", "requires desktop Excel")
+    def test_desktop_special(self):
+        project, results = sample()
+        project["groups"] = project["groups"][:1]
+        cfg = json.loads(exporter.DEFAULT_TEMPLATE.read_text("utf-8-sig"))
+        cfg["charts"] = cfg["charts"][-3:]
+        project.update(template=cfg, heartRate=[{"time": "10:00:05", "value": 70}],
+                       bloodPressure=[{"time": "10:00:00", "sbp": 120, "dbp": 80},
+                                      {"time": "10:00:17", "sbp": 125, "dbp": 82}])
+        results[0]["doppler"] = {"通道1": [1, 2, 3]}
+        with _staging() as folder:
+            name, = exporter.export(project, results[:1], folder)
+            with inspect_book(folder / name) as wb:
+                sheet = wb.sheets["差分吸光度"]
+                self.assertEqual(len(sheet.charts), 3)
+                self.assertIn("多普勒", sheet.charts[0].api[1].SeriesCollection(1).Formula)
+                self.assertEqual(sheet.charts[1].api[1].SeriesCollection().Count, 4)
+                col = sheet.range("A1").expand("right").value.index("Diff35 1550-1.5×1050")+1
+                self.assertTrue(sheet.range((3, col)).api.HasFormula)
+                self.assertAlmostEqual(sheet.range((3, col)).value, -.005)
+                chart = sheet.charts[2].api[1]
+                self.assertEqual({chart.SeriesCollection(i).Name: chart.SeriesCollection(i).AxisGroup
+                                  for i in range(1, 4)}, {"心率": 1, "舒张压": 1, "收缩压": 2})
+
+    @unittest.skipUnless(os.getenv("TEST_DESKTOP_EXCEL") == "1", "requires desktop Excel")
     def test_desktop(self):
         project, results = sample()
+        project["coreTemperature"] = [dict(time="10:00", value=36.5), dict(time="10:01", value=36.6)]
         with _staging() as folder:
             names = exporter.export(project, results, folder)
-            for name, expected in zip(names, [24, 24, 2]):
+            for name, expected in zip(names, [25, 25, 2]):
                 with inspect_book(folder / name) as wb:
                     sheet = wb.sheets.active
-                    self.assertEqual(sheet.name, "差分吸光度" if expected == 24 else "同步性分析")
+                    self.assertEqual(sheet.name, "差分吸光度" if expected == 25 else "同步性分析")
                     self.assertEqual(len(sheet.charts), expected)
                     if expected == 2:
                         self.assertEqual(wb.app.selection.address, "$A$1:$D$1")  # merged group title
                         self.assertEqual(sheet.charts[0].api[1].SeriesCollection().Count, 4)
                     else:
-                        self.assertEqual(sheet.charts[0].api[1].SeriesCollection().Count, 7)
+                        self.assertEqual(sheet.charts[0].api[1].SeriesCollection().Count, 6)
                     refs = []
                     for chart in sheet.charts:
                         # Excel reports xlCombination for some dual-axis charts.
@@ -110,8 +197,8 @@ class NativeTests(unittest.TestCase):
                             series = api.SeriesCollection(i)
                             self.assertEqual(series.ChartType, 74)
                             refs.append(series.Formula)
-                    if expected == 24:
-                        for source in ["单环吸光度", "差分吸光度", "温度数据", "血糖"]:
+                    if expected == 25:
+                        for source in ["单环吸光度", "差分吸光度", "温度数据", "血糖", "腋下核心温度"]:
                             self.assertTrue(any(source in formula for formula in refs))
                         headers = sheet.range("A1").expand("right").value
                         col = headers.index("Diff35 1550-1050") + 1
