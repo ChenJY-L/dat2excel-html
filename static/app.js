@@ -171,7 +171,7 @@ async function home(){
 async function openDoc(id){
  probeOptions(await call('/api/probes'));
  doc=id?await call(api+'/'+id):await call(api,'POST');p=doc.data;
- lab={};
+ lab={};pair='35';zoom=null;noteKey='';
  step=p.ready?2:id&&p.groups.length?1:0;active=0;preview=[];linked=true;raw=false;limits=['',''];
  msg('');status('已保存');render();if(step===2)await refresh();
 }
@@ -348,26 +348,83 @@ const recordTypes={
  heartRate:['心率',{value:'心率'}],
  heartHeight:['相对心脏高度',{value:'相对心脏高度 (cm)'}]
 };
-const examples={'腋下核心温度 (℃)':'36.5',血糖:'5.6',TDC:'32',收缩压:'120',舒张压:'80',心率:'72'};
-function defaultRecordTime(key){
- const previous=(p[key]||[]).findLast(row=>row.time)?.time;
- const start=p.groups.find(group=>group.span?.[0])?.span[0];
- return (previous||start||new Date().toTimeString()).slice(0,5);
+const metrics=['glucose','tdcRecords','bloodPressure','coreTemperature','heartRate'];
+const cells=metrics.flatMap(key=>Object.entries(recordTypes[key][1]).map(([field,title])=>({key,field,title})));
+let grid=[],interval=15;
+function readGrid(){
+ const rows=new Map();
+ for(const key of metrics){
+  const counts={};
+  for(const item of p[key]||[]){
+   const time=item.time?clock(sec(item.time)):'';
+   const id=time+'#'+(counts[time]||0);
+   counts[time]=(counts[time]||0)+1;
+   if(!rows.has(id))rows.set(id,[time,'','','','','','']);
+   cells.forEach((c,j)=>{if(c.key===key)rows.get(id)[j+1]=item[c.field]});
+  }
+ }
+ return [...rows.values()].sort((a,b)=>a[0].localeCompare(b[0]));
+}
+function saveGrid(){
+ for(const key of metrics)p[key]=[];
+ for(const row of grid){
+  const time=row[0].length===8&&row[0].endsWith(':00')?row[0].slice(0,5):row[0];
+  for(const key of metrics){
+   const item={time};
+   cells.forEach((c,j)=>{if(c.key===key)item[c.field]=row[j+1]});
+   if(Object.keys(item).some(k=>k!=='time'&&item[k]!==''))p[key].push(item);
+  }
+ }
+ touch();draw();
+}
+function gridBody(){
+ return grid.map((row,i)=>'<tr>'+row.map((v,j)=>`<td><input type="${j?'number':'time'}" step="${j?'any':'1'}" data-cell="${i}:${j}" aria-label="${j?cells[j-1].title:'时间'}" value="${esc(v)}"></td>`).join('')+
+ `<td>${button('删除','gridDrop:'+i)}</td></tr>`).join('');
+}
+function pasteGrid(text){
+ const lines=text.replace(/\r/g,'').split('\n').filter(x=>x.trim());
+ if(lines[0]?.split('\t')[0].trim()==='时间')lines.shift();
+ if(!lines.length)throw Error('请复制包含时间的测量记录');
+ const next=grid.map(r=>r.slice());
+ for(const [i,line] of lines.entries()){
+  const values=line.split('\t').map(x=>x.trim());
+  const time=values.shift().replaceAll('：',':');
+  if(!/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)||values.length>6||!values.some(Boolean))
+   throw Error('粘贴第 '+(i+1)+' 行格式有误：第一列填时间，后接 1–6 列测量值');
+  let row=next.find(r=>r[0]&&sec(r[0])===sec(time)&&values.every((v,j)=>!v||r[j+1]===''));
+  if(!row){row=[clock(sec(time)),'','','','','',''];next.push(row)}
+  values.forEach((v,j)=>{
+   if(!v)return;
+   if(!Number.isFinite(Number(v)))throw Error('第 '+(i+1)+' 行的'+cells[j].title+'不是数字');
+   row[j+1]=Number(v);
+  });
+ }
+ grid=next.sort((a,b)=>sec(a[0])-sec(b[0]));
+ saveGrid();grid=readGrid();$('gridBody').innerHTML=gridBody();msg('');
 }
 function measurements(){
- return '<small>请核对预填时间（时:分）。灰色数字仅为示例，不会保存。相对心脏高度由全部测头共用，可在实验记录或自由标注中逐行输入「13:00: 7」，单位 cm，保持至下次变更。</small>'+Object.entries(recordTypes).map(([key,[name,fields]])=>{
-  const rows=(p[key]||[]).map((v,i)=>{
-   const path=key+'.'+i+'.';
-   return `<div class="measurement ${key}">${field('时间',path+'time','time')}
-    ${Object.entries(fields).map(([k,title])=>field(title,path+k,'number',examples[title])).join('')}
-    ${button('×','drop:'+key+':'+i)}</div>`;
-  });
-  return '<div class="records">'+rows.join('')+button('＋ 添加'+name+'记录','point:'+key)+'</div>';
- }).join('');
+ grid=readGrid();
+ const height=(p.heartHeight||[]).map((v,i)=>`<div class="measurement">${field('时间','heartHeight.'+i+'.time','time')}${field('高度 (cm)','heartHeight.'+i+'.value','number')}${button('×','drop:heartHeight:'+i)}</div>`).join('');
+ return `<div class="row">${button('＋ 添加一行','gridAdd','primary')}<label>递增 <select id="interval">${[0,5,10,15,30].map(n=>`<option value="${n}" ${n===interval?'selected':''}>${n} 分钟</option>`).join('')}</select></label>
+ ${button('按时间整理','gridSort')}${button('粘贴 Excel','gridPaste')}</div>
+ <small>未测项留空，血压请成对填写。可按下表列顺序粘贴，重复读数分行保留。</small>
+ <textarea id="gridPaste" hidden rows="3" placeholder="在此粘贴 Excel 数据（首列为时间，支持表头）"></textarea>
+ <div class="scroll gridScroll"><table id="recordGrid"><thead><tr><th>时间</th>${cells.map(c=>'<th>'+c.title+'</th>').join('')}<th></th></tr></thead><tbody id="gridBody">${gridBody()}</tbody></table></div>
+ <details id="heightEditor"><summary>相对心脏高度 · ${p.heartHeight?.length||0} 条</summary><small>全部测头共享，保持至下次变更。也可在自由标注中输入 13:00: 7。</small>${height}${button('＋ 添加高度','point:heartHeight')}</details>`;
 }
+document.addEventListener('paste',e=>{
+ if(!e.target.closest('#recordGrid,#gridPaste'))return;
+ const text=e.clipboardData.getData('text/plain');
+ if(e.target.id!=='gridPaste'&&!text.includes('\t'))return;
+ e.preventDefault();
+ try{pasteGrid(text);$('gridPaste').hidden=true}catch(err){msg(err)}
+});
 function options(){
+ p.settings.spikePercent??=30;
  return `<div class="row">${field('OGTT','settings.ogtt','checkbox')}${field('按时间间隔自动分段','settings.auto','checkbox')}</div>
  <div class="grid">${field('基准周期','settings.cycle','number')}${field('间隔阈值（秒）','settings.gap','number')}</div>
+ <div class="row">${field('去除孤立光强突变','settings.despike','checkbox')}${field('突变阈值 (%)','settings.spikePercent','number')}</div>
+ <small>仅处理同段内前后恢复的单周期异常，按时间插值。影响预览与导出，不修改原 DAT。</small>
  ${button('重新推荐全部基准','reset')}<p class="file">相邻周期间隔大于阈值时开启新段。已手动调整的测头需点击「重新推荐全部基准」应用新设置。</p>
  ${button('编辑绘图样式','editCharts')} ${upload('选择绘图模板','template','json')} ${p.template?button('恢复默认','default'):''}<p class="file">${esc(p.templateName||'内置 · 双测头模板')}</p>`;
 }
@@ -391,8 +448,8 @@ function render(){
  <div class="row"><span class="grow"></span>${step?button('上一步','back'):''}${button(step?'进入工作台 →':'下一步：测头数据 →',step?'ready':'next','primary')}</div></section>`;return;
  }
  const panel=(title,content,open='')=>`<details ${open}><summary>${title}</summary>${content}</details>`;
- $('view').innerHTML=`<div class="work" id="work"><aside>${panel('下载文件','<div id="downloads"></div>','open')}${panel('测头与文件',probes())}${panel('实验信息与标注',common())}${panel('测量记录',`<div id="measure">${measurements()}</div>`,'open')}${panel('多普勒',doppler())}${panel('处理与模板',options())}</aside>
- <section><div class="row toolbar">${button('☰','collapse')}<h2>基准预览</h2>${check('linked','联动测头',linked)}${check('raw','扣除前',raw)}${check('third','波长差',third)}${check('bg','血糖',bg)}
+ $('view').innerHTML=`<div class="work" id="work"><aside>${panel('下载文件','<div id="downloads"></div>','open')}${panel('测头与文件',probes())}${panel('实验信息与标注',common())}${panel('多普勒',doppler())}${panel('处理与模板',options())}</aside>
+ <section class="workspace">${panel('测量记录','<div id="measure">'+measurements()+'</div>','open')}<div class="row toolbar">${button('☰','collapse')}<h2>基准预览</h2>${check('linked','联动测头',linked)}${check('raw','扣除前',raw)}${check('third','波长差',third)}${check('bg','血糖',bg)}
  <span id="limits"><input type="number" placeholder="下限" value="${esc(limits[0])}"> – <input type="number" placeholder="上限" value="${esc(limits[1])}"></span></div>
  <div id="charts"></div><div class="card"><div class="row"><h2>基准分段</h2>${button('＋ 分段','split')}${button('刷新预览','refresh')}</div><p class="muted">每个色框内拖动实线选择基准周期，拖动底部菱形调整分界。点击色框可在表格中修改目标时间。</p><div id="segments" class="scroll"></div></div></section></div>`;
  downloads();draw();
@@ -458,7 +515,7 @@ function cachedPreview(r,group){
 }
 async function refresh(local=false){
  const token=++previewToken;
- if(local && preview.length && preview.length===p.groups.length){
+ if(local && !p.settings.despike && preview.length && preview.every(r=>!r.filtered&&r.pair===pair) && preview.length===p.groups.length){
   const next=preview.map((r,i)=>cachedPreview(r,p.groups[i]));
   if(next.every(Boolean)){
    preview=next;draw();return; // touch() already scheduled the settings save.
@@ -468,7 +525,7 @@ async function refresh(local=false){
  if(token!==previewToken||step!==2)return;
  const rev=doc.revision;
  try{
-  const data=await call(url()+'/preview','POST',{revision:rev});
+  const data=await call(url()+'/preview','POST',{revision:rev,pair});
   if(token!==previewToken||!p||step!==2)return;
   preview=data;msg('');draw();
  }catch(e){
@@ -483,6 +540,82 @@ function table(){
  return `<tr><td>${esc(groupName(i))}</td>${['start','target'].map(k=>`<td><input type="time" step="1" data-seg="${i}:${j}:${k}" value="${esc(s[k])}" ${!j&&k==='start'?'disabled':''}></td>`).join('')}<td>${ok?matched.actual:'待匹配'}</td><td>${ok?matched.cycle:'—'}</td><td>${j?button('删除',`cut:${i}:${j}`):''}</td></tr>`;
  }).join('')).join('')+'</tbody></table>';
 }
+let pair='35',zoom=null,showEvents=true,showAux=false;
+let annotations={events:[],heights:[]},noteKey='';
+function loadNotes(start,end){
+ const notes=p.notes||'',key=JSON.stringify([notes,start,end]);
+ if(noteKey===key)return;
+ noteKey=key;annotations={events:[],heights:[]};
+ if(!notes.trim())return;
+ call('/api/preview-events','POST',{notes,start,end}).then(data=>{
+  if(noteKey!==key||!p||step!==2)return;
+  annotations=data;draw();
+ }).catch(e=>{if(noteKey===key){noteKey='';msg(e)}});
+}
+function previewTools(){
+ const edits=preview.flatMap((r,i)=>r.spikes.map(s=>({...s,group:groupName(i)})));
+ const log=preview[0].filtered?`<details class="spikeLog"><summary>孤立光强修正 · ${edits.length} 处（全部环及波长）</summary>
+ <div class="scroll">${edits.slice(0,200).map(s=>`<div>${esc(s.group)} · ${s.time} · #${s.cycle} · 环${s.ring} / ${s.wave} nm · ${s.before.toPrecision(5)} → ${s.after.toPrecision(5)}</div>`).join('')||'未检测到符合条件的孤立突变。'}</div>
+ ${edits.length>200?'仅列出前 200 处，完整记录见导出文件。':''}</details>`:'';
+ return log+`<div class="row timelineTools">
+ <label>差分环对 <select id="pair">${['12','13','14','15','23','24','25','34','35','45'].map(v=>`<option ${v===pair?'selected':''}>${v}</option>`).join('')}</select></label>
+ ${check('showEvents','实验事件',showEvents)}${check('showAux','TC1 / 相对高度',showAux)}
+ ${button('放大','zoomIn')}${zoom?button('←','zoomLeft')+button('→','zoomRight')+button('全程','zoomReset'):''}
+ <small>悬停联动读数 · 双击图中位置添加事件</small></div>`;
+}
+function nearestIndex(list,t){
+ let a=0,b=list.length-1;
+ while(a<b){
+  const m=Math.floor((a+b)/2);
+  if(t>(list[m]+list[m+1])/2)a=m+1;else b=m;
+ }
+ return a;
+}
+function linkCharts(W,L,R,lo,hi,events,levels){
+ const root=$('charts');
+ const guides=root.querySelectorAll('.guide');
+ for(const svg of root.querySelectorAll('svg')){
+  function location(e){
+   const box=svg.getBoundingClientRect(),x=(e.clientX-box.left)*W/box.width;
+   return x<L||x>R?null:lo+(x-L)*(hi-lo)/(R-L);
+  }
+  svg.onpointerleave=()=>{
+   guides.forEach(g=>g.style.display='none');$('cursorInfo').hidden=true;
+  };
+  svg.onpointermove=e=>{
+   const t=location(e);
+   if(t===null||e.buttons)return svg.onpointerleave();
+   const x=L+(t-lo)*(R-L)/(hi-lo);
+   guides.forEach(g=>{g.style.display='';g.setAttribute('transform',`translate(${x},0)`)});
+   const info=[clock(t)+' · 1050 / 1550'+(third?' / 波长差':''),...events.filter(([a,b])=>a<=t+(hi-lo)*5/W&&b>=t-(hi-lo)*5/W).map(v=>v[2])];
+   const fmt=v=>v==null?'—':Number(v.toPrecision(5));
+   preview.forEach((r,i)=>{
+    if(t<r.seconds[0]||t>r.seconds.at(-1))return;
+    const j=nearestIndex(r.seconds,t);
+    const values=r[raw?'raw':'series'].slice(0,third?3:2).map(c=>fmt(c[j]));
+    info.push(groupName(i)+' '+r.times[j]+' · '+values.join(' / ')+(showAux?' · TC1 '+fmt(r.tc1[j])+'℃':''));
+   });
+   const level=levels.findLast(pt=>pt[0]<=t);
+   if(showAux&&level)info.push('相对高度 '+level[1]+' cm');
+   for(const row of grid){
+    if(!row[0]||Math.abs(near(row[0],t)-t)>(hi-lo)*6/W)continue;
+    info.push(row[0]+' '+cells.map((c,j)=>row[j+1]!==''?c.title+' '+row[j+1]:'').filter(Boolean).join(' · '));
+   }
+   const box=$('cursorInfo');box.textContent=info.join('\n');box.hidden=false;
+   box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-8,e.clientX+14))+'px';
+   box.style.top=Math.max(4,Math.min(innerHeight-box.offsetHeight-8,e.clientY+14))+'px';
+  };
+  svg.ondblclick=e=>{
+   const t=location(e);
+   if(t===null||e.target.closest('.drag,.boundary'))return;
+   const text=prompt(clock(t)+' · 添加实验事件')?.trim();
+   if(!text)return;
+   p.notes=[clock(t)+' '+text,p.notes].filter(Boolean).join('\n');
+   document.querySelector('[data-path="notes"]').value=p.notes;
+   touch();draw();
+  };
+ }
+}
 function draw(){
  if(!$('charts'))return;
  table();
@@ -490,7 +623,19 @@ function draw(){
  const glucose=bg?p.glucose.filter(a=>a.time&&a.value!=='').map(a=>[sec(a.time),Number(a.value)]):[];
  const start=Math.min(...preview.map(r=>r.seconds[0])),end=Math.max(...preview.map(r=>r.seconds.at(-1)));
  glucose.forEach(pt=>pt[0]=near(clock(pt[0]),(start+end)/2));glucose.sort((a,b)=>a[0]-b[0]);
- const lo=Math.min(start,glucose[0]?.[0]??start),hi=Math.max(end,glucose.at(-1)?.[0]??end,lo+1);
+ loadNotes(start,end);
+ const fullLo=Math.min(start,glucose[0]?.[0]??start),fullHi=Math.max(end,glucose.at(-1)?.[0]??end,fullLo+1);
+ if(zoom&&(zoom[0]<fullLo||zoom[1]>fullHi))zoom=null;
+ const [lo,hi]=zoom||[fullLo,fullHi];
+ const events=showEvents?annotations.events.filter(([a,b])=>a<=hi&&b>=lo):[];
+ const levels=[...(p.heartHeight||[]),...annotations.heights].filter(v=>v.time&&v.value!=='')
+  .map(v=>[near(v.time,(start+end)/2),Number(v.value)]).sort((a,b)=>a[0]-b[0]);
+ // Draw the change at the recorded instant, not at the next optical cycle.
+ const heightPoints=levels.filter(([t])=>t>=start&&t<=end);
+ const initial=levels.findLast(([t])=>t<start);
+ if(initial)heightPoints.unshift([start,initial[1]]);
+ if(heightPoints.length)heightPoints.push([end,heightPoints.at(-1)[1]]);
+ const heights=[heightPoints.map(pt=>pt[1])];
  const W=Math.max(560,$('charts').clientWidth-34),L=64,R=W-54,X=t=>L+(t-lo)/(hi-lo)*(R-L);
  const base=limits[0]===''?Math.min(0,...glucose.map(a=>a[1])):+limits[0];
  const top=limits[1]===''?Math.max(base+1,...glucose.map(a=>a[1])):+limits[1];
@@ -510,8 +655,15 @@ function draw(){
  const line=(x,y,a,b,stroke,extra='')=>`<line x1="${x}" y1="${y}" x2="${a}" y2="${b}" stroke="${stroke}" ${extra}/>`;
  const label=(x,y,t,color='#71828a',anchor='middle')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}">${t}</text>`;
  let html=`<div class="row toolbar"><small>编辑测头</small><select id="active">${p.groups.map((g,i)=>`<option value="${i}" ${active===i?'selected':''}>${esc(groupName(i))}</option>`).join('')}</select>`+p.groups.map((g,i)=>`<span class="legend"><i style="background:${colors[i%colors.length]}"></i>${esc(groupName(i))}</span>`).join('')+(glucose.length?'<span class="legend"><i style="background:#bd4470"></i>血糖 · 右轴</span>':'')+'</div>';
- ['Diff35 1050','Diff35 1550','Diff35 1550-1050'].slice(0,third?3:2).forEach((title,k)=>{
- const data=preview.map(r=>r[raw?'raw':'series'][k]);
+ html+=previewTools()+'<div id="cursorInfo" hidden></div>';
+ if(events.length)html+='<div class="eventList">'+events.map(([a,b,t])=>`<span>${clock(a)}${b>a?'–'+clock(b):''} · ${esc(t)}</span>`).join('')+'</div>';
+ const tracks=['1050','1550','1550-1050'].slice(0,third?3:2).map((w,k)=>['Diff'+preview[0].pair+' '+w,preview.map(r=>r[raw?'raw':'series'][k])]);
+ if(showAux){
+  tracks.push(['测头温度 TC1 (℃)',preview.map(r=>r.tc1)]);
+  if(heightPoints.length)tracks.push(['相对心脏高度 (cm)',heights]);
+ }
+ tracks.forEach(([title,data],k)=>{
+ const spectral=title.startsWith('Diff');
  let min=Infinity,max=-Infinity;
  for(const list of data)for(const y of list)if(y!=null){min=Math.min(min,y);max=Math.max(max,y)}
  if(!isFinite(min)){min=0;max=1}
@@ -523,15 +675,24 @@ function draw(){
   svg+=line(L,y,R,y,'#e6edef')+label(L-6,y+4,(min+j*(max-min)/4).toPrecision(3),'#60757e','end')+label(X(t),170,clock(t));
   if(glucose.length)svg+=label(R+6,y+4,(base+(top-base)*j/4).toFixed(1),'#bd4470','start');
  }
+ svg+=`<clipPath id="plot${k}"><rect x="${L-8}" y="-4" width="${R-L+16}" height="164"/></clipPath><g clip-path="url(#plot${k})">`;
+ for(const [a,b,t] of events){
+  const x=X(a),right=X(b);
+  svg+=`<g class="eventMark" pointer-events="none"><title>${esc(t)}</title>`+
+   (a===b?line(x,14,x,148,'#b35313','stroke-dasharray="4 3"'):`<rect x="${x}" y="14" width="${right-x}" height="134" fill="#eb9b2b" fill-opacity=".10" stroke="#b35313" stroke-dasharray="4 3"/>`)+
+   label(Math.max(L,x)+3,28,esc(t),'#a64909','start')+'</g>';
+ }
  data.forEach((list,i)=>{
   let d='',pen='M';list.forEach((y,j)=>{
    if(y==null){pen='M';return}
-   d+=pen+X(preview[i].seconds[j]).toFixed(2)+' '+Y(y).toFixed(2);pen='L';
+   const x=X(data===heights?heightPoints[j][0]:preview[i].seconds[j]).toFixed(2);
+   if(pen==='L'&&data===heights)d+='H'+x;
+   d+=pen+x+' '+Y(y).toFixed(2);pen='L';
   });
   svg+=`<path d="${d}" stroke="${colors[i%colors.length]}" stroke-width="1.8" fill="none"/>`;
  });
  if(glucose.length)svg+=`<clipPath id="clip${k}"><rect x="${L-4}" width="${R-L+8}" y="12" height="140"/></clipPath><g clip-path="url(#clip${k})"><polyline points="${glucose.map(([t,v])=>X(t)+','+G(v)).join(' ')}" fill="none" stroke="#bd4470"/>${glucose.map(([t,v])=>`<circle cx="${X(t)}" cy="${G(v)}" fill="#bd4470" r="3.5"><title>${clock(t)} · ${v}</title></circle>`).join('')}</g>`;
- segments.forEach((s,j)=>{
+ if(spectral)segments.forEach((s,j)=>{
   const color=segmentColor(j);
   if(segments.length>1){
    const left=X(edges[j]),right=X(edges[j+1]);
@@ -544,16 +705,25 @@ function draw(){
    </g>`;
   }
  });
- segments.forEach((s,j)=>{
+ if(spectral)segments.forEach((s,j)=>{
   const x=X(seconds[s.cycle-1]),color=segmentColor(j);
   svg+=`<g class="drag" data-index="${j}" transform="translate(${x},0)">${line(0,14,0,142,color,'stroke-width="2"')}<path d="M-6 12H6L0 20Z" fill="${color}"/><rect x="-8" y="12" width="16" height="130" fill="transparent"/><title>基准 ${j+1} · ${s.actual} · 第 ${s.cycle} 周期</title></g>`;
   if(j)svg+=`<g class="boundary" data-index="${j}" transform="translate(${X(edges[j])},0)" style="cursor:ew-resize;touch-action:none">
    ${line(0,12,0,148,'#455763','stroke-dasharray="4 4" pointer-events="none"')}
    <path d="M0 141L7 148L0 155L-7 148Z" fill="#455763"/><rect x="-10" y="140" width="20" height="18" fill="transparent"/><title>拖动分界 · ${s.start}</title></g>`;
  });
+ svg+='</g><g class="guide" style="display:none" pointer-events="none">'+line(0,13,0,149,'#193945')+'</g>';
  html+=`<div class="card chart"><h3>${title}</h3><svg viewBox="0 0 ${W} 180">${svg}</svg></div>`;
  });
  $('charts').innerHTML=html;
+ linkCharts(W,L,R,lo,hi,events,levels);
+ for(const btn of $('charts').querySelectorAll('[data-cmd^="zoom"]'))btn.onclick=()=>{
+  const cmd=btn.dataset.cmd;
+  const width=cmd==='zoomIn'?Math.min(hi-lo,Math.max(1,(hi-lo)/2)):hi-lo;
+  const offset=cmd==='zoomLeft'?-width/2:cmd==='zoomRight'?width/2:width/2;
+  const a=Math.max(fullLo,Math.min(fullHi-width,lo+offset));
+  zoom=cmd==='zoomReset'?null:[a,a+width];draw();
+ };
  document.querySelectorAll('.baseline-box').forEach(node=>node.onclick=()=>{
   document.querySelector(`[data-seg="${active}:${node.dataset.index}:target"]`)?.focus();
  });
@@ -728,7 +898,7 @@ async function command(cmd){
  case 'ready':
   if(!p.groups.length||p.groups.some(g=>!doc.files[g.id]))throw Error('请为所有测头上传 DAT');
   await flush();
-  preview=await call(url()+'/preview','POST',{revision:doc.revision});
+  preview=await call(url()+'/preview','POST',{revision:doc.revision,pair});
   p.ready=true;step=2;touch();render();return flush();
  case 'add':{
   const last=p.groups.at(-1);
@@ -739,13 +909,24 @@ async function command(cmd){
   if(!confirm('移除该组及其原始 DAT？'))return;
   p.groups.splice(i,1);active=0;preview=[];if(!p.groups.length){step=1;p.ready=false}
   touch();render();if(step===2)await refresh();return;
+ case 'gridPaste':$('gridPaste').hidden=false;$('gridPaste').focus();return;
+ case 'gridAdd':{
+  const last=grid.at(-1)?.[0];
+  const start=p.groups.find(g=>g.span?.[0])?.span[0]||new Date().toTimeString().slice(0,5);
+  grid.push([last?clock(sec(last)+60*interval):clock(sec(start)),'','','','','','']);
+  $('gridBody').innerHTML=gridBody();$('gridBody').rows[grid.length-1].cells[1].firstChild.focus();return;
+ }
+ case 'gridDrop':case 'gridSort':
+  if(action==='gridDrop'){grid.splice(i,1);saveGrid()}
+  else{grid=readGrid();saveGrid()}
+  $('gridBody').innerHTML=gridBody();return;
  case 'point':case 'drop':
   if(action==='point'){
-   const row={time:defaultRecordTime(arg)};
+   const row={time:p.heartHeight?.at(-1)?.time||p.groups[0]?.span?.[0]?.slice(0,5)||new Date().toTimeString().slice(0,5)};
    for(const key of Object.keys(recordTypes[arg][1]))row[key]='';
    (p[arg]??=[]).push(row);
   }else p[arg].splice(Number(num),1);
-  touch();$('measure').innerHTML=measurements();draw();return;
+  touch();$('measure').innerHTML=measurements();$('heightEditor').open=true;draw();return;
  case 'clear':return files('doppler',null);
  case 'editCharts':return editCharts();
  case 'default':delete p.template;delete p.templateName;touch();render();return;
@@ -773,6 +954,11 @@ document.addEventListener('input',e=>{
  const t=e.target,path=t.dataset.path;
  if(t.id==='labText')lab.text=t.value;
  if(t.id==='labCloud')lab.cloud=t.checked;
+ if(t.dataset.cell){
+  const [i,j]=t.dataset.cell.split(':').map(Number);
+  grid[i][j]=j&&t.value!==''?Number(t.value):t.value;
+  saveGrid();return;
+ }
  if(!path)return;
  const [obj,key]=access(path);
  obj[key]=t.type==='checkbox'?t.checked:t.type==='number'&&t.value!==''?Number(t.value):t.type==='time'?t.value.slice(0,5):t.value;
@@ -801,14 +987,19 @@ document.addEventListener('change',async e=>{
    edit(+i,+j,k,t.value.length===5?t.value+':00':t.value);table();return await refresh(true);
   }
   if(step!==2)return;
-  if(t.dataset.path?.startsWith('settings.'))return await refresh(true);
+  if(t.dataset.cell)return;
+  if(t.id==='interval'){interval=Number(t.value);return}
+  if(t.dataset.path?.startsWith('settings.'))return await refresh(!['settings.despike','settings.spikePercent'].includes(t.dataset.path));
+  if(t.id==='pair'){pair=t.value;return await refresh()}
+  if(t.id==='showEvents')showEvents=t.checked;
+  if(t.id==='showAux')showAux=t.checked;
   if(t.id==='linked')linked=t.checked;
   if(t.id==='active')active=+t.value;
   if(t.id==='bg')bg=t.checked;
   if(t.id==='third')third=t.checked;
   if(t.id==='raw')raw=t.checked;
   if(t.parentElement.id==='limits')limits=Array.from($('limits').children,n=>n.value);
-  if(!t.dataset.path||t.dataset.path.startsWith('glucose.')||t.dataset.path.startsWith('groups.'))draw();
+  if(!t.dataset.path||t.dataset.path==='notes'||t.dataset.path.startsWith('heartHeight.')||t.dataset.path.startsWith('groups.'))draw();
  }catch(e){msg(e)}
 });
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});

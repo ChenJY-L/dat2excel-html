@@ -49,6 +49,8 @@ def validate(p):
             engine._parse_clock(s["target"])
     validate_records(p)
     settings = p["settings"]
+    if settings.get("despike"):
+        engine.spike_threshold(settings)
     check(int(settings["cycle"]) >= 1 and float(settings["gap"]) > 0, "周期与分段阈值必须为正数")
     return ids
 
@@ -318,6 +320,15 @@ def create_app(storage=None):
             response = detail(pid)
         return jsonify(response)
 
+    @app.post("/api/preview-events")
+    def preview_events():
+        from excel_plot import _parse_notes
+        notes = request.json["notes"]
+        events, _ = _parse_notes(notes, [float(request.json[k])/86400 for k in ("start", "end")])
+        heights, _ = lab_notes.split_heights(notes)
+        return jsonify(events=[[round(a*86400), round(b*86400), text] for a, b, text in events],
+                       heights=heights)
+
     @app.post("/api/projects/<pid>/<action>")
     def process(pid, action):
         if action not in ("preview", "export"):
@@ -355,9 +366,17 @@ def create_app(storage=None):
                 results.append(engine.compute(source, p["settings"], group["segments"]))
             check(len({x["date"] for x in results}) == 1, "实验日期不一致")
             if action == "preview":
-                keys = ["Diff35 1050", "Diff35 1550", "Diff35 1550-1050"]
+                pair = request.json.get("pair", "35")
+                check(pair in ("12", "13", "14", "15", "23", "24", "25", "34", "35", "45"), "无效环对")
+                keys = [f"Diff{pair} {w}" for w in ("1050", "1550")]
+
+                def curves(values):
+                    a, b = (values[k] for k in keys)
+                    return [a, b, [y-x if x is not None and y is not None else None for x, y in zip(a, b)]]
+
                 return jsonify([dict(times=r["times"], seconds=r["time_seconds"], segments=r["segments"],
-                                     series=[r["series"][k] for k in keys], raw=[r["raw"][k] for k in keys])
+                                     pair=pair, filtered=bool(p["settings"].get("despike")), spikes=r["spikes"], tc1=r["series"]["TC1"],
+                                     series=curves(r["series"]), raw=curves(r["raw"]))
                                 for r in results])
             for group, result in zip(p["groups"], results):
                 group["segments"] = result["segments"]

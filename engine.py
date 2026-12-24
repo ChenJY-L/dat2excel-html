@@ -205,6 +205,44 @@ def _reduce(samples, mask):
     return mean, deviation, count
 
 
+def spike_threshold(settings):
+    value = float(settings.get("spikePercent", 30))
+    if not 0 < value <= 100:
+        raise ValueError("光强突变阈值须大于 0 且不超过 100%")
+    return value / 100
+
+
+def _despike(samples, times, base, settings):
+    """Interpolate isolated ring/wavelength outliers before ratios and baselines."""
+    if not settings.get("despike") or len(times) < 3:
+        return []
+    threshold = spike_threshold(settings)
+    dt = np.diff(times)
+    valid = (dt > 0) & (dt <= float(settings.get("gap", DEFAULT_GAP_SECONDS)) + 1e-6)
+    valid &= base[1:] == base[:-1]
+    inside = valid[:-1] & valid[1:]
+    changes = []
+    for ring, matrix in enumerate(samples, 1):
+        cycles = matrix.reshape(len(times), len(WAVES), -1)
+        means = cycles.mean(axis=2)
+        left, center, right = means[:-2], means[1:-1], means[2:]
+        low, high = np.minimum(left, right), np.maximum(left, right)
+        similar = high <= low * (1 + threshold / 2)
+        outside = (center > high * (1 + threshold)) | (center < low * (1 - threshold))
+        flags = inside[:, None] & similar & outside
+        # Do not smooth alternating runs or use another candidate as a reference.
+        adjacent = flags[:-1] & flags[1:]
+        flags[:-1] &= ~adjacent
+        flags[1:] &= ~adjacent
+        for index, wave in zip(*np.nonzero(flags)):
+            i = int(index) + 1
+            weight = dt[i-1] / (dt[i-1] + dt[i])
+            cycles[i, wave] = cycles[i-1, wave]*(1-weight) + cycles[i+1, wave]*weight
+            changes.append(dict(cycle=i+1, time=_hms(times[i]), ring=ring, wave=WAVES[wave],
+                                before=float(means[i, wave]), after=float(cycles[i, wave].mean())))
+    return changes
+
+
 def compute(folder: Path, settings: dict, segments: list) -> dict:
     """Produce a JSON-compatible preview and the full workbook data."""
     try:
@@ -227,6 +265,7 @@ def compute(folder: Path, settings: dict, segments: list) -> dict:
     selection, base = _segments(times, settings, segments)
     samples = data[:, :, :-1]
     samples[(samples < 5e-6) | ~np.isfinite(samples)] = np.nan
+    spikes = _despike(samples, times, base, settings)
 
     raw, series, snr = {}, {"TC1": tc1}, {}
     mask = np.ones((rows, cols - 1), dtype=bool)
@@ -260,5 +299,5 @@ def compute(folder: Path, settings: dict, segments: list) -> dict:
                                      for a, b in zip(values["Diff35 1550"], values["Diff35 1050"])]
     return {"date": date.strftime("%Y%m%d"), "times": [_hms(t) for t in times],
             "time_seconds": times.tolist(), "segments": selection, "series": series,
-            "raw": raw, "snr": snr, "temperature": temperature,
+            "raw": raw, "snr": snr, "temperature": temperature, "spikes": spikes,
             "ogtt": bool(settings.get("ogtt", True))}

@@ -9,6 +9,16 @@ from engine import compute
 
 
 class EngineTests(unittest.TestCase):
+    def test_filter_preserves_steps_runs_and_missing_neighbors(self):
+        import numpy as np
+        from engine import _despike
+        for values in ([100, 100, 300, 300, 300], [100, 300, 100, 300, 100],
+                       [100, 300, np.nan, 100, 100]):
+            samples = np.repeat(values, 6).reshape(1, -1, 1).astype(float)
+            original = samples.copy()
+            self.assertEqual(_despike(samples, np.arange(5), np.zeros(5), {"despike": True}), [])
+            np.testing.assert_equal(samples, original)
+
     def setUp(self):
         self.folder = Path(__file__).resolve().parent / ("fixture-" + uuid.uuid4().hex)
         self.folder.mkdir()
@@ -40,6 +50,34 @@ class EngineTests(unittest.TestCase):
             with self.subTest(settings=settings):
                 rows = compute(self.folder, settings, [])["segments"]
                 self.assertEqual([s["cycle"] for s in rows], expected)
+
+    def test_despike_before_baseline_and_ratios_without_changing_dat(self):
+        self.times = [43200, 43203, 43210, 43220]
+        for ring in range(1, 6):
+            self.make_ring(ring, "校准后")
+        path = next(self.folder.glob("*-3环.dat"))
+        lines = path.read_text().splitlines()
+        for i, value in enumerate([100, 300, 110, 110]):
+            lines[i*6] = f"{value}\t{value}\t{self.times[i]/86400}"
+        path.write_text("\n".join(lines))
+        original = path.read_bytes()
+        plain = compute(self.folder, {"cycle": 2}, [])
+        fixed = compute(self.folder, {"cycle": 2, "despike": True}, [])
+        self.assertEqual(plain["spikes"], [])
+        self.assertEqual(plain["raw"]["Ring3 1050"][1], 300)
+        self.assertEqual(len(fixed["spikes"]), 1)
+        self.assertEqual(fixed["spikes"][0]["cycle"], 2)
+        self.assertAlmostEqual(fixed["raw"]["Ring3 1050"][1], 103)
+        self.assertAlmostEqual(fixed["series"]["Ring3 1050"][0], math.log(103/100))
+        self.assertAlmostEqual(fixed["raw"]["Diff35 1050"][1] - plain["raw"]["Diff35 1050"][1],
+                               math.log(103/300))
+        self.assertEqual(fixed["raw"]["Ring3 1550"], plain["raw"]["Ring3 1550"])
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(compute(self.folder, {"despike": True, "gap": 5, "auto": False}, [])["spikes"])
+        segments = [dict(start=t, target=t) for t in ("12:00:00", "12:00:10")]
+        self.assertFalse(compute(self.folder, {"despike": True}, segments)["spikes"])
+        with self.assertRaises(ValueError):
+            compute(self.folder, {"despike": True, "spikePercent": 0}, [])
 
     def test_auto_segments_and_computations(self):
         result = compute(self.folder, {}, [])

@@ -181,7 +181,7 @@ def _write_info(book, timeline, rows):
     values.rows.autofit()
 
 
-def _write_probe(book, tables, formulas, summary, rows, segments, timeline):
+def _write_probe(book, tables, formulas, summary, rows, segments, timeline, spikes):
     for i, (name, (times, data)) in enumerate(tables.items()):
         sheet = book.sheets[0] if i == 0 else _sheet(book, name)
         if not i:
@@ -195,6 +195,14 @@ def _write_probe(book, tables, formulas, summary, rows, segments, timeline):
         if name == SHEETS[4]:
             _write_formulas(sheet, _refs(name, times, data), formulas, data)
     _write_info(book, timeline, rows)
+    if spikes:
+        log = _sheet(book, "光强修正记录")
+        _header(log, 1, 1, ["时间", "周期", "环", "波长", "原始均值", "修正均值"])
+        log.range("A1:F1").column_width = 17
+        log.range("A2").resize(len(spikes), 1).number_format = "@"
+        log.range("A2").value = [[s[k] for k in ("time", "cycle", "ring", "wave", "before", "after")]
+                                 for s in spikes]
+        _freeze(log, 1)
     seg = _sheet(book, "基准分段")
     _header(seg, 1, 1, ["分段起点", "目标基准", "匹配基准", "周期"])
     seg.range("A1:D1").column_width = 16
@@ -265,6 +273,9 @@ def _one(project, group, result, template, timeline=None):
                          if "doppler_times" in result else times)
         tables["多普勒"] = (doppler_times, result["doppler"])
     rows = _info_rows(project, [group], [result])
+    spikes = result.get("spikes", [])
+    if project.get("settings", {}).get("despike"):
+        rows.append(("光强突变修正", f"阈值 {project['settings'].get('spikePercent', 30)}% · {len(spikes)} 处"))
     if timeline is None:
         timeline = _timeline(project)
     stamps, columns = timeline
@@ -286,7 +297,7 @@ def _one(project, group, result, template, timeline=None):
     data = dict(refs=refs, measurements=measurements, temp_refs=_refs(SHEETS[7], *tables[SHEETS[7]]), temps=temp,
                 glucose_refs={"血糖": shared["血糖"]} if glucose else {}, times=times, glucose=glucose)
     return data, partial(_write_probe, tables=tables, formulas=formulas, summary=summary,
-                         rows=rows, timeline=timeline, segments=result.get("segments", []))
+                         rows=rows, timeline=timeline, segments=result.get("segments", []), spikes=spikes)
 
 
 def _write_sync(book, blocks, timeline, rows):

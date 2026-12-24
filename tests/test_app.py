@@ -30,6 +30,12 @@ def upload(files):
 
 
 class WebTests(unittest.TestCase):
+    def test_preview_events_across_midnight(self):
+        data = dict(start=86300, end=86500, notes="23:59-00:01 加热\n00:00:02 结束\n备注：室温\n00:01: 7")
+        response = self.client.post("/api/preview-events", json=data, headers=HEADERS)
+        self.assertEqual(response.json["events"], [[86340, 86460, "加热"], [86402, 86402, "结束"]])
+        self.assertEqual(response.json["heights"], [{"time": "00:01", "value": 7}])
+
     def test_chart_template(self):
         url = "/api/chart-template"
         cfg = self.client.get(url).get_json()

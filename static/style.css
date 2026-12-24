@@ -56,6 +56,20 @@ aside{min-width:0}details{padding:13px}details[open] summary{margin-bottom:10px}
 .measurement.bloodPressure{grid-template-columns:1.7fr 1fr 1fr auto}
 .measurement label{min-width:0}
 .measurement input,.measurement button{padding:7px 4px}
+.workspace{min-width:0}
+.gridScroll{max-height:310px;margin-top:8px}
+#recordGrid th{position:sticky;top:0;background:#edf6f5;color:#285c59}
+#recordGrid td,#recordGrid th{padding:5px}
+#recordGrid input{min-width:70px;padding:6px;font-variant-numeric:tabular-nums}
+#recordGrid input[type=time]{min-width:124px}
+#recordGrid tr:focus-within{background:#effaf8}
+#heightEditor{margin:8px 0 0;padding:8px;border:0}
+#heightEditor summary{font-size:13px;color:var(--accent)}
+#heightEditor .measurement{max-width:380px}
+.eventList,.timelineTools{margin:10px 0;display:flex;gap:8px;flex-wrap:wrap}
+.eventList span{padding:4px 9px;background:#fff1dc;color:#87450e;border-radius:6px;font-size:12px}
+#cursorInfo{position:fixed;z-index:10;white-space:pre-line;pointer-events:none;background:#163a42ed;color:white;padding:9px 13px;border-radius:8px;max-width:min(450px,90vw);font-size:12px;font-variant-numeric:tabular-nums}
+.spikeLog .scroll{max-height:180px;font-size:13px}
 #downloads a{display:block;margin-top:6px}.toolbar{margin-top:12px}#limits input{width:70px;display:inline-block}
 @media(max-width:850px){.work{display:block}header{position:static}.center{margin:18px auto}.card{padding:12px}#error{top:0}}
 

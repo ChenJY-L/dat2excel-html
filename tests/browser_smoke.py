@@ -100,6 +100,47 @@ def run():
             assert cached == response.value.json()
             print("Preview requests: 1 initial, 0 during edits; cached result matches server")
             if "--preview-only" in sys.argv:
+                page.locator(".eventMark").first.wait_for()
+                assert page.locator(".eventMark").count() == 6
+                click("gridPaste")
+                page.locator("#gridPaste").evaluate("""(el, text)=>{
+                    const clipboardData=new DataTransfer();
+                    clipboardData.setData("text/plain",text);
+                    el.dispatchEvent(new ClipboardEvent("paste",{clipboardData,bubbles:true}));
+                }""", "时间\t血糖\tTDC\t收缩压\t舒张压\t腋下核心温度\t心率\n"
+                      "12:02\t6\t0\t120\t80\t36.5\t70\n12:00\t5\n12:00\t\t32")
+                assert page.locator("#gridBody tr").count() == 2
+                assert page.evaluate("p.tdcRecords.map(v=>v.value)") == [32, 0]
+                assert page.evaluate("p.bloodPressure[0].dbp") == 80
+                click("gridAdd")
+                page.locator('[data-cell="2:1"]').fill("5.8")
+                assert page.evaluate("p.glucose.at(-1).time") == "12:17"
+                click("gridDrop:2")
+                page.locator("#showAux").check()
+                assert page.locator("#charts svg").count() == 4
+                page.locator("#charts svg").first.hover()
+                page.locator("#cursorInfo").wait_for()
+                page.once("dialog", lambda dialog: dialog.accept("调整姿势"))
+                page.locator("#charts svg").last.dblclick()
+                page.locator(".eventList").get_by_text("调整姿势").wait_for()
+                page.locator("#heightEditor summary").click()
+                click("point:heartHeight")
+                page.locator('[data-path="heartHeight.0.value"]').fill("7")
+                page.locator('[data-path="heartHeight.0.value"]').blur()
+                page.locator(".chart h3").filter(has_text="相对心脏高度").wait_for()
+                click("zoomIn")
+                click("zoomReset")
+                page.locator("#pair").select_option("24")
+                page.locator(".chart h3").filter(has_text="Diff24 1050").wait_for()
+                page.locator('[data-path="settings.despike"]').check()
+                page.locator(".spikeLog").wait_for()
+                page.locator('[data-path="settings.despike"]').uncheck()
+                page.locator(".spikeLog").wait_for(state="detached")
+                page.get_by_text("已保存", exact=True).wait_for()
+                page.reload()
+                page.locator('[data-cmd^="open:"]').first.click()
+                page.locator("#gridBody tr").first.wait_for()
+                assert page.locator('[data-cell="1:6"]').input_value() == "70"
                 assert not errors, errors
                 browser.close()
                 print("Baseline preview smoke test passed")

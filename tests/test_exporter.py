@@ -66,6 +66,14 @@ class ExporterTests(unittest.TestCase):
         self.assertEqual(columns["血糖"], [5, 6, None])
         self.assertEqual(columns["心率"], [70, None, 71])
 
+    def test_spike_audit_is_attached_to_probe(self):
+        changes = [dict(time="12:00:02", cycle=2, ring=1, wave="1050", before=300, after=100)]
+        result = dict(date="20260818", times=["12:00:01", "12:00:02", "12:00:03"], series={}, spikes=changes)
+        project = dict(settings=dict(despike=True, spikePercent=25))
+        _, writer = exporter._one(project, {}, result, {"charts": []})
+        self.assertIn(("光强突变修正", "阈值 25% · 1 处"), writer.keywords["rows"])
+        self.assertEqual(writer.keywords["spikes"], changes)
+
     def test_invalid_json_cannot_silently_export_blank_plot(self):
         data = {"date": "20260818", "times": ["08:00:00"], "series": {"Diff35 1050": [0]}}
         for charts in ([], [{"source": "Diff35"}, {"source": "unknown"}]):
