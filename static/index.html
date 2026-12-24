@@ -9,7 +9,11 @@
 <body>
 <header><button id="home"><b>▥</b> Data2Excel</button><span id="crumb">实验室</span>
 <div class="grow"></div><span id="state"></span><button id="retry" hidden>重试保存</button><button id="aiSettings" hidden>AI 设置</button><div id="actions"></div>
-<div id="exportProgress" hidden>
+<div id="uploadProgress" class="transfer" hidden>
+ <div class="row"><span id="uploadLabel" role="status"></span><span class="grow"></span><b id="uploadPercent"></b></div>
+ <progress id="uploadBar" aria-label="DAT 上传进度" max="100" value="0"></progress>
+</div>
+<div id="exportProgress" class="transfer" hidden>
  <div class="row"><span id="exportLabel" role="status"></span><span class="grow"></span><b id="exportPercent"></b></div>
  <progress id="exportBar" aria-label="导出进度" max="100" value="0"></progress>
 </div></header>

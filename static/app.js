@@ -31,14 +31,18 @@ function field(title,path,type='text',hint=''){
  return `<label>${title}<input type="${type}" data-path="${path}" value="${esc(value)}" ${hint?'placeholder="'+esc(hint)+'"':''} ${type==='time'?'step="60"':type==='number'?'step="any"':''}></label>`;
 }
 function status(text,failed=false){$('state').textContent=text;$('retry').hidden=!failed}
-let dismissExport;
+let dismissExport,dismissUpload;
 function showProgress(percent,label,failed=false){
  clearTimeout(dismissExport);
- $('exportProgress').hidden=false;
- $('exportProgress').classList.toggle('failed',failed);
- $('exportLabel').textContent=label;
- $('exportBar').value=percent;
- $('exportPercent').textContent=percent+'%';
+ transferProgress('export',percent,label,failed);
+}
+function transferProgress(kind,percent,label,failed=false){
+ $(kind+'Progress').hidden=false;
+ $(kind+'Progress').classList.toggle('failed',failed);
+ $(kind+'Label').textContent=label;
+ const bar=$(kind+'Bar');
+ if(percent==null)bar.removeAttribute('value');else bar.value=percent;
+ $(kind+'Percent').textContent=percent==null?'':percent+'%';
 }
 function exportButton(){
  const btn=document.querySelector('[data-cmd=export]');
@@ -103,6 +107,36 @@ async function flush(){
  await saving;
  if(dirty)return flush();
 }
+function uploadDat(form,count){
+ const label='正在上传 DAT（'+count+' 个文件）';
+ clearTimeout(dismissUpload);
+ transferProgress('upload',0,label);
+ return new Promise((resolve,reject)=>{
+   const xhr=new XMLHttpRequest();
+   xhr.upload.onprogress=e=>{
+     const percent=e.lengthComputable&&e.total?Math.floor(100*e.loaded/e.total):null;
+     transferProgress('upload',percent,label);
+   };
+   xhr.upload.onload=()=>transferProgress('upload',100,'DAT 已上传，正在核对文件…');
+   xhr.open('PUT',url());
+   xhr.setRequestHeader('X-Data2Excel','1');
+   xhr.responseType='json';
+   xhr.onload=()=>{
+     if(xhr.status>=200&&xhr.status<300&&xhr.response)resolve(xhr.response);
+     else reject(Error(xhr.response?.error||'DAT 上传失败（HTTP '+xhr.status+'）'));
+   };
+   xhr.onerror=()=>reject(Error('DAT 上传失败，请检查网络后重试'));
+   xhr.onabort=()=>reject(Error('DAT 上传已取消'));
+   xhr.send(form);
+ }).then(next=>{
+   transferProgress('upload',100,'DAT 已核对并保存');
+   dismissUpload=setTimeout(()=>$('uploadProgress').hidden=true,2500);
+   return next;
+ }).catch(e=>{
+   $('uploadProgress').hidden=true;
+   throw e;
+ });
+}
 async function files(key,list){
  $('view').inert=true;
  try{
@@ -110,8 +144,10 @@ async function files(key,list){
    const form=new FormData();
    form.set('data',JSON.stringify(p));form.set('revision',doc.revision);
    if(!list)form.set('clear',key);else for(const f of list)form.append(key,f);
-   status('正在核对文件…');
-   doc=await call(url(),'PUT',form);p=doc.data;status('已保存');msg('');
+   const dat=list&&key!=='doppler';
+   status(dat?'正在上传并核对 DAT…':'正在核对文件…');
+   doc=await (dat?uploadDat(form,list.length):call(url(),'PUT',form));
+   p=doc.data;status('已保存');msg('');
    previewToken++;preview=[];
    render();if(step===2)await refresh();
  }catch(e){if(!dirty)status('文件未更新');throw e}
@@ -752,7 +788,11 @@ document.addEventListener('change',async e=>{
     const f=t.files[0],template=JSON.parse(await f.text());
     if(!Array.isArray(template.charts))throw Error('模板需要包含 charts 列表');
     p.template=template;p.templateName=f.name;touch();render();
-   }else await files(t.dataset.upload,Array.from(t.files));
+   }else{
+    const list=Array.from(t.files);
+    t.value='';
+    return await files(t.dataset.upload,list);
+   }
    t.value='';return;
   }
   if(t.dataset.seg){

@@ -42,6 +42,8 @@ def run():
                 {"name": name, "mimeType": "application/octet-stream", "buffer": data}
                 for name, data in source().items()])
             page.get_by_text("替换整组 DAT").wait_for()
+            assert page.locator("#uploadBar").evaluate("bar=>bar.value") == 100
+            assert page.locator("#uploadLabel").text_content() == "DAT 已核对并保存"
             requests = []
             page.on("request", lambda req: requests.append(req.url) if req.url.endswith("/preview") else None)
             click("ready")
