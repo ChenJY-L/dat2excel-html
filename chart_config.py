@@ -559,7 +559,7 @@ def _normalize_secondary_axis(axis, legacy_temp):
                 normalized_match = {"type": "column", "value": int(column)}
             return {"enabled": True, "source": "temperature", "match": normalized_match, **extras}
 
-        if source in ("glucose", "core_temperature"):
+        if source in ("glucose", "core_temperature", "heart_height"):
             return {"enabled": True, "source": source, **extras}
 
         if source == "spectral":

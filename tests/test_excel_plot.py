@@ -25,6 +25,20 @@ def sample():
 
 
 class NativeTests(unittest.TestCase):
+    def test_shared_height_steps(self):
+        project, results = sample()
+        project["notes"] = "13:00: 7\n14:00: 8\n14:10 开始加热"
+        results = [dict(result, times=["12:50", "13:30", end])
+                   for result, end in zip(results, ["15:00", "16:00"])]
+        with _staging() as folder, patch("excel_plot.render") as render:
+            exporter.export(project, results, folder)
+            for i, (_, plan, writer) in enumerate(render.call_args.args[0][:2]):
+                stamps, data = writer.keywords["tables"]["相对心脏高度"]
+                self.assertEqual(stamps, [13/24, 14/24, 14/24, (15+i)/24])
+                self.assertEqual(data["相对心脏高度(cm)"], [7, 7, 8, 8])
+                self.assertEqual(plan[1][0][2][0][1][1], ["相对心脏高度", 1, 1, 4, 1])
+                self.assertEqual([e[2] for e in plan[-1]], ["开始加热"])
+
     def test_power_axis_uses_excel_auto_bounds(self):
         template = json.loads(exporter.DEFAULT_TEMPLATE.read_text(encoding="utf-8"))
         for source in (template, {}):
@@ -109,6 +123,8 @@ class NativeTests(unittest.TestCase):
             exporter.export(project, results, folder)
             _, plan, writer = render.call_args.args[0][0]
         dop, weighted, vitals = plan[1][-3:]
+        self.assertEqual(vitals[0]["style"]["line_weight"], 3)
+        self.assertEqual(dop[0]["style"]["line_weight"], 1.5)
         self.assertEqual(weighted[0]["title"], "D35 1550 − k × 1050 vs. 血糖")
         self.assertEqual([(c["source"], c["bounds"]["left"], c["bounds"]["top"])
                           for c, *_ in (dop, weighted, vitals)],
@@ -158,7 +174,7 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(target, "差分吸光度")
             self.assertEqual(len(plans), 25)
             self.assertEqual(len(plans[0][1]), 6)
-            self.assertEqual(plans[0][2], [])  # 相对高度留给手动补充
+            self.assertEqual(plans[0][2], [])  # 没有高度记录时不绘制副轴
             self.assertEqual(plans[1][2][0][1][1], ["温度数据", 1, 2, 3, 2])
             self.assertEqual(plans[-1][2][0][1][0], ["血糖", 1, 0, 2, 0])
             self.assertEqual([x[0].split()[0] for x in plans[5][1]],
@@ -199,12 +215,15 @@ class NativeTests(unittest.TestCase):
                 self.assertTrue(sheet.range((3, col)).api.HasFormula)
                 self.assertAlmostEqual(sheet.range((3, col)).value, -.005)
                 chart = sheet.charts[2].api[1]
+                for i in range(1, 4):
+                    self.assertAlmostEqual(chart.SeriesCollection(i).Format.Line.Weight, 3)
                 self.assertEqual({chart.SeriesCollection(i).Name: chart.SeriesCollection(i).AxisGroup
                                   for i in range(1, 4)}, {"心率": 1, "舒张压": 1, "收缩压": 2})
 
     @unittest.skipUnless(os.getenv("TEST_DESKTOP_EXCEL") == "1", "requires desktop Excel")
     def test_desktop(self):
         project, results = sample()
+        project["notes"] = "10:00: 7"
         project["coreTemperature"] = [dict(time="10:00", value=36.5), dict(time="10:01", value=36.6)]
         with _staging() as folder:
             names = exporter.export(project, results, folder)
@@ -220,7 +239,10 @@ class NativeTests(unittest.TestCase):
                         self.assertEqual(glucose.AxisGroup, 2)
                         self.assertIn("血糖", glucose.Formula)
                     else:
-                        self.assertEqual(sheet.charts[0].api[1].SeriesCollection().Count, 6)
+                        series = sheet.charts[0].api[1].SeriesCollection()
+                        self.assertEqual(series.Count, 7)
+                        self.assertEqual(series.Item(7).AxisGroup, 2)
+                        self.assertIn("相对心脏高度", series.Item(7).Formula)
                     refs = []
                     for chart in sheet.charts:
                         # Excel reports xlCombination for some dual-axis charts.

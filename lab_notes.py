@@ -64,6 +64,29 @@ CLOCK = r"(?:[01]?\d|2[0-3]):[0-5]\d"
 NUMBER = r"\d{1,6}(?:\.\d{1,6})?"
 
 
+def split_heights(text):
+    """Extract shared level changes, leaving other measurement sections intact."""
+    points, rest = [], []
+    section = None
+    for raw in text.splitlines():
+        line = raw.strip().replace("：", ":")
+        heading = line.rstrip(":").strip("[] ").upper()
+        if heading in ("相对心脏高度", "测头相对心脏高度", "相对高度", "心脏高度"):
+            section = "height"
+            continue
+        if heading in TYPES or heading in ("血糖值", "基准", "基准周期"):
+            section = "other"
+        elif line and not re.match(CLOCK, line):
+            section = None
+        separator = r"(?:\s*:\s*|\s+)" if section == "height" else r"\s*:\s*"
+        match = re.fullmatch(rf"({CLOCK}){separator}([+-]?{NUMBER})\s*(?:cm|厘米)?", line, re.I)
+        if match and section != "other":
+            points.append(dict(time=match[1].zfill(5), value=float(match[2])))
+        else:
+            rest.append(raw)
+    return points, "\n".join(rest)
+
+
 def readings(key, value):
     unit = UNITS.get(key, "").strip()
     if unit:
@@ -137,7 +160,10 @@ def parse(text, cloud=False, api_key=""):
     source = text.replace("：", ":")
     fields, records, notes, groups = {}, {}, [], {}
     events = []
-    resolved, other = expand_sections(source, notes, events)
+    heights, remaining = split_heights(source)
+    if heights:
+        records["heartHeight"] = heights
+    resolved, other = expand_sections(remaining, notes, events)
     content = normalize(other, api_key) if cloud and other else other
     split = rf"[\r\n;；]+|[,，]\s*(?=(?:{CLOCK}\s*)?{LABEL})"
     for raw in resolved + re.split(split, content.replace("：", ":"), flags=re.I):

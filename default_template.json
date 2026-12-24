@@ -51,7 +51,7 @@
   "charts": [
     {
       "source": "Diff45",
-      "title": "45环差分信号 vs. 测头相对扶手高度(cm)",
+      "title": "45环差分信号 vs. 测头相对心脏高度(cm)",
       "info": false,
       "bounds": {
         "left": 1100,
@@ -60,8 +60,8 @@
         "height": 400
       },
       "secondary_axis": {
-        "enabled": false,
-        "source": "none"
+        "enabled": true,
+        "source": "heart_height"
       }
     },
     {
@@ -386,7 +386,7 @@
     },
     {
       "source": "Diff45",
-      "title": "45环差分信号vs.测头相对扶手高度(cm)",
+      "title": "45环差分信号vs.测头相对心脏高度(cm)",
       "temp": 33,
       "info": false,
       "bounds": {
@@ -397,8 +397,8 @@
       },
       "key": "Diff45_copy",
       "secondary_axis": {
-        "enabled": false,
-        "source": "none"
+        "enabled": true,
+        "source": "heart_height"
       }
     },
     {
@@ -491,6 +491,7 @@
     {
       "source": "Vitals",
       "title": "血压与心率",
+      "style": {"line_weight": 3},
       "info": false,
       "bounds": {
         "left": 1800,

@@ -5,6 +5,7 @@ from functools import partial
 from pathlib import Path
 
 from measurements import RECORDS
+from lab_notes import split_heights
 
 
 DEFAULT_TEMPLATE = Path(__file__).with_name("default_template.json")
@@ -25,6 +26,35 @@ def _times(result):
     if result.get("time_seconds") is not None:
         return [s / 86400 for s in result["time_seconds"]]
     return [_seconds(t) / 86400 for t in result["times"]]
+
+
+def _height_steps(points, times):
+    # Two samples at a change time draw a vertical step in an Excel XY chart.
+    start, end = min(times), max(times)
+    levels = {}
+    for point in points:
+        t = _seconds(point["time"]) / 86400
+        if end >= 1:
+            t += round((start + end) / 2 - t)
+        if t in levels and levels[t] != point["value"]:
+            raise ValueError(f"相对心脏高度在 {point['time']} 有不同数值，请核对记录和自由标注")
+        levels[t] = point["value"]
+    stamps, values = [], []
+    for t, value in sorted(levels.items()):
+        if t > end:
+            break
+        if t <= start:
+            stamps, values = [start], [value]
+            continue
+        if values:
+            stamps.append(t)
+            values.append(values[-1])
+        stamps.append(t)
+        values.append(value)
+    if stamps and stamps[-1] < end:
+        stamps.append(end)
+        values.append(values[-1])
+    return stamps, values
 
 
 def _columns(data, ring):
@@ -180,6 +210,13 @@ def _one(project, group, result, template):
         tables["单环吸光度-原始"] = (times, _columns(base, True))
         tables["差分吸光度-原始"] = (times, _columns(base, False))
     for key, (label, fields) in RECORDS.items():
+        if key == "heartHeight":
+            points = project.get(key, []) + split_heights(project.get("notes") or "")[0]
+            if points:
+                stamps, heights = _height_steps(points, times)
+                if stamps:
+                    tables[label] = (stamps, {fields["value"]: heights})
+            continue
         points = sorted(project.get(key, []), key=lambda p: _seconds(p["time"]))
         if points or key == "glucose":
             tables[label] = ([_seconds(p["time"])/86400 for p in points],
@@ -199,7 +236,7 @@ def _one(project, group, result, template):
         ("特殊情况", "specialNotes"), ("自由标注", "notes"))
         if key in ("subject", "notes") or project.get(key) not in (None, "")]
     measurements = {}
-    for label in ("心率", "血压", "多普勒", "腋下核心温度"):
+    for label in ("心率", "血压", "多普勒", "腋下核心温度", "相对心脏高度"):
         if label in tables:
             stamps, values = tables[label]
             refs_by_name = _refs(label, stamps, values)

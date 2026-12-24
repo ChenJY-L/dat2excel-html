@@ -7,6 +7,7 @@ from contextlib import contextmanager
 
 import chart_config as config
 from exporter import SHEETS
+from lab_notes import split_heights
 
 _EXCEL_LOCK = threading.Lock()
 
@@ -15,6 +16,9 @@ def prepare(template):
     template = copy.deepcopy(template)
     for i, chart in enumerate(template["charts"]):
         chart.setdefault("title", str(chart.get("source", "")))
+        if chart.get("source") == "Vitals":
+            # Older saved templates inherit the global 1.5 pt line weight.
+            chart["style"] = {"line_weight": 3, **(chart.get("style") or {})}
         chart.setdefault("bounds", dict(left=400, top=400 + 400*i, width=700, height=400))
     config.validate_chart_config(template)
     template["charts"] = [item for item in config.build_chart_plan(template, False, True, info_default=True)
@@ -98,7 +102,8 @@ def _parse_notes(notes, times):
     events, remarks = [], []
     measurements = False
     midpoint = (times[0] + times[-1]) / 2
-    for original in notes.splitlines():
+    _, remaining = split_heights(notes)
+    for original in remaining.splitlines():
         line = original.strip().replace("：", ":")
         if not line or line.startswith("#"):
             continue
@@ -164,7 +169,14 @@ def plan(template, data, project):
         alt = cfg["secondary_axis"]
         value = config.resolve_secondary_axis_value(alt, headers, len(headers))
         x = data["times"]
-        if alt["source"] == "core_temperature":
+        if alt["source"] == "heart_height" or (
+                source == "Diff45" and not alt.get("enabled") and "测头相对扶手高度" in cfg["title"]):
+            cfg["title"] = cfg["title"].replace("相对扶手", "相对心脏")
+            _, columns = data["measurements"].get("相对心脏高度", ([], {}))
+            for name, ref in columns.items():
+                secondary.append((name, ref, alt.get("color")))
+                alt["title"] = alt.get("title") or name
+        elif alt["source"] == "core_temperature":
             stamps, columns = data["measurements"].get("腋下核心温度", ([], {}))
             if columns:
                 secondary.append(("腋下核心温度", columns["腋下核心温度"], alt.get("color")))

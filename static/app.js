@@ -178,16 +178,16 @@ function labReview(){
   for(const row of rows){
    const bp=row.bloodPressure;
    const cells=[bp? [bp.sbp,bp.dbp].map(v=>v===''||v==null?'—':v).join('/') :null,
-    row.heartRate?.value,row.tdcRecords?.value,row.coreTemperature?.value,row.glucose?.value];
+    row.heartRate?.value,row.tdcRecords?.value,row.coreTemperature?.value,row.glucose?.value,row.heartHeight?.value];
    body.push(`<tr><th scope="row">${time}</th>${cells.map(v=>v==null||v===''?'<td class="missing">—</td>':'<td>'+esc(v)+'</td>').join('')}
     <td>${row.notes.map(esc).join('<br>')}</td></tr>`);
   }
  }
- for(const note of untimed)body.push('<tr><th scope="row">无时间</th><td colspan="6">'+esc(note)+'</td></tr>');
+ for(const note of untimed)body.push('<tr><th scope="row">无时间</th><td colspan="7">'+esc(note)+'</td></tr>');
  return `<div class="row"><h2>测量记录核对</h2><small>已填入 · ${times.size} 个时间点</small></div>
  <div class="scroll"><table aria-label="已填入的测量记录"><thead><tr>
  <th>时间</th><th>血压<small>mmHg</small></th><th>心率<small>bpm</small></th><th>TDC</th>
- <th>腋温<small>℃</small></th><th>血糖<small>mmol/L</small></th><th>活动与备注</th>
+ <th>腋温<small>℃</small></th><th>血糖<small>mmol/L</small></th><th>相对心脏高度<small>cm</small></th><th>活动与备注</th>
  </tr></thead><tbody>${body.join('')}</tbody></table></div>`;
 }
 function refreshLabReview(){
@@ -287,7 +287,7 @@ function common(){
  return `${labForm()}${field('受试者','subject','text','例如 S001')}
  ${legacy.length?'<small>历史基础值（未记录时间）</small><div class="grid">'+legacy.map(([label,k])=>field(label,k,'number')).join('')+'</div>':''}
  <div class="grid">${field('体感温度','feltTemperature','text','例如 偏热')}${field('特殊情况','specialNotes')}</div>
- <label>自由标注<textarea rows="5" data-path="notes" placeholder="10:00 开始测量&#10;10:05-10:15 加热&#10;备注：室温稳定">${esc(p.notes)}</textarea></label>
+ <label>自由标注<textarea rows="5" data-path="notes" placeholder="10:00 开始测量&#10;10:05-10:15 加热&#10;备注：室温稳定&#10;相对心脏高度：&#10;13:00: 7&#10;14:00: 8">${esc(p.notes)}</textarea></label>
  <small>每行一项。时间点画虚线，时间段画虚线框；无时间的文字写入备注框。所有 Excel 图表均显示虚线，活动文字按绘图模板显示。</small>`;
 }
 function filename(g){return [g.date||'日期',g.name,g.probe,g.site,g.fix,p.subject].map(x=>String(x||'').replace(/[<>:"/\\|?*]/g,'_').slice(0,28)).join('-')+'.xlsx'}
@@ -309,7 +309,8 @@ const recordTypes={
  tdcRecords:['TDC',{value:'TDC'}],
  bloodPressure:['血压',{sbp:'收缩压',dbp:'舒张压'}],
  coreTemperature:['腋下核心温度',{value:'腋下核心温度 (℃)'}],
- heartRate:['心率',{value:'心率'}]
+ heartRate:['心率',{value:'心率'}],
+ heartHeight:['相对心脏高度',{value:'相对心脏高度 (cm)'}]
 };
 const examples={'腋下核心温度 (℃)':'36.5',血糖:'5.6',TDC:'32',收缩压:'120',舒张压:'80',心率:'72'};
 function defaultRecordTime(key){
@@ -318,7 +319,7 @@ function defaultRecordTime(key){
  return (previous||start||new Date().toTimeString()).slice(0,5);
 }
 function measurements(){
- return '<small>请核对预填时间（时:分）。灰色数字仅为示例，不会保存。</small>'+Object.entries(recordTypes).map(([key,[name,fields]])=>{
+ return '<small>请核对预填时间（时:分）。灰色数字仅为示例，不会保存。相对心脏高度由全部测头共用，可在实验记录或自由标注中逐行输入「13:00: 7」，单位 cm，保持至下次变更。</small>'+Object.entries(recordTypes).map(([key,[name,fields]])=>{
   const rows=(p[key]||[]).map((v,i)=>{
    const path=key+'.'+i+'.';
    return `<div class="measurement ${key}">${field('时间',path+'time','time')}

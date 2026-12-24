@@ -9,6 +9,7 @@ RECORDS = {
     "bloodPressure": ("血压", {"sbp": "收缩压", "dbp": "舒张压"}),
     "coreTemperature": ("腋下核心温度", {"value": "腋下核心温度"}),
     "heartRate": ("心率", {"value": "心率"}),
+    "heartHeight": ("相对心脏高度", {"value": "相对心脏高度(cm)"}),
 }
 
 

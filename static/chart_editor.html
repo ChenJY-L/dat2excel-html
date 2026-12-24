@@ -818,6 +818,7 @@
                   <option value="temp_col">温度 · 按列号</option>
                   <option value="temp_header">温度 · 按表头</option>
                   <option value="core_temperature">腋下核心温度</option>
+                  <option value="heart_height">相对心脏高度 (cm)</option>
                   <option value="glucose">血糖</option>
                   <option value="spectral">光谱</option>
                 </select>
@@ -1718,7 +1719,7 @@
 
     function axisKind(axis) {
       if (!axis || !axis.enabled || axis.source === "none") return "none";
-      if (["glucose", "core_temperature"].includes(axis.source)) return axis.source;
+      if (["glucose", "core_temperature", "heart_height"].includes(axis.source)) return axis.source;
       if (axis.source === "spectral") return "spectral";
       if (axis.source === "temperature") {
         const matchType = axis.match?.type === "header" ? "header" : "column";
@@ -1778,6 +1779,7 @@
       if (axis.title && String(axis.title).trim()) {
         return `Y2: ${axis.title.trim()}${rangeSuffix}`;
       }
+      if (axis.source === "heart_height") return `Y2: 相对心脏高度 (cm)${rangeSuffix}`;
       if (axis.source === "core_temperature") return `Y2: 腋下核心温度${rangeSuffix}`;
       if (axis.source === "glucose") return `Y2: 血糖${rangeSuffix}`;
 
@@ -1825,7 +1827,7 @@
           const fallback = parseOptionalNumber(el.secondaryFallbackInput.value);
           if (fallback !== undefined) match.fallback_column = fallback;
           axis = { enabled: true, source: "temperature", match };
-        } else if (kind === "glucose" || kind === "core_temperature") {
+        } else if (["glucose", "core_temperature", "heart_height"].includes(kind)) {
           axis = { enabled: true, source: kind };
         } else if (kind === "spectral") {
           axis = {
@@ -2072,8 +2074,8 @@
     function validateSecondaryAxis(axis, label, messages) {
       if (!axis || typeof axis !== "object" || axis.enabled === false || axis.source === "none") return;
       const source = axis.source || "none";
-      if (!["temperature", "glucose", "core_temperature", "spectral"].includes(source)) {
-        messages.push({ type: "error", text: `${label}.source: 必须是 temperature、glucose 或 spectral` });
+      if (!["temperature", "glucose", "core_temperature", "heart_height", "spectral"].includes(source)) {
+        messages.push({ type: "error", text: `${label}.source: 必须是 temperature、glucose、core_temperature、heart_height 或 spectral` });
         return;
       }
       if (source === "temperature") {

@@ -87,10 +87,16 @@ class LabNotesTests(unittest.TestCase):
         self.assertFalse(any(result["records"].values()))
 
     def test_time(self):
-        result = lab_notes.parse("9:01 BP 120 80\n09:02 HR 72\n09:03 血糖5.6\n09:04 腋温36.5\n09:05 TDC 32\n25:00 血糖5.5")
+        result = lab_notes.parse("9:01 BP 120 80\n09:02 HR 72\n09:03 血糖5.6\n09:04 腋温36.5\n09:05 TDC 32\n25:00 血糖5.5\n09:06: 7")
+        self.assertEqual(result["records"]["heartHeight"], [dict(time="09:06", value=7)])
         self.assertEqual(result["notes"], ["25:00 血糖5.5"])
         self.assertTrue(all(result["records"].values()))
         self.assertEqual(result["records"]["bloodPressure"], [dict(time="09:01", sbp=120, dbp=80)])
+
+    def test_height_section(self):
+        points, rest = lab_notes.split_heights("血糖值：\n13:00: 5.6\n相对心脏高度：\n13:00: 7\n14:00：-8.5cm")
+        self.assertEqual(rest, "血糖值：\n13:00: 5.6")
+        self.assertEqual(points, [dict(time="13:00", value=7), dict(time="14:00", value=-8.5)])
 
     @patch.dict("os.environ", DEEPSEEK_API_KEY="fake")
     @patch("lab_notes.urlopen")
