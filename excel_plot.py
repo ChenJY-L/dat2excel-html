@@ -31,6 +31,8 @@ def prepare(template):
             raise ValueError("特殊图表仅支持双测头模板")
         if source == "WeightedDiff":
             pair = chart.setdefault("pair", "35")
+            if re.fullmatch(r"(?:D\d{2} )?1550 − k × 1050 vs\. 血糖", chart["title"]):
+                chart["title"] = f"D{pair} 1550 − k × 1050 vs. 血糖"
             if pair not in [f"{i}{j}" for i in range(1, 5) for j in range(i+1, 6)]:
                 raise ValueError("请选择有效的差分环对")
             ks = chart.setdefault("coefficients", [1, 1.5, 2])
@@ -137,10 +139,14 @@ def plan(template, data, project):
             for label in labels:
                 times, columns = data["measurements"].get(label, ([], {}))
                 for name, ref in columns.items():
-                    target = secondary if label == "血压" and name == "收缩压" else primary
+                    is_conc = source == "Doppler" and re.match(r"^\s*conc\d*(?:\W|_|$)", name, re.I)
+                    target = secondary if is_conc or (label == "血压" and name == "收缩压") else primary
                     target.append((name, ref, None))
                 if columns:
                     x.extend(times)
+            if source == "Doppler" and secondary and not primary:
+                # Keep a Conc-only recording visible when no primary channel has data.
+                primary, secondary = secondary, []
             if primary:
                 title = "心率 (bpm) / 舒张压 (mmHg)" if source == "Vitals" else "多普勒"
                 if source == "Vitals":
@@ -202,20 +208,27 @@ def plan(template, data, project):
             config.get_annotations(template), remarks, events)
 
 
-def sync_plan(sets, times, notes=""):
+def sync_plan(sets, times, notes="", glucose=()):
     plots = []
     for index, title in enumerate(("Diff35 1050", "Diff35 1550-1050")):
-        bounds = dict(left=(len(sets)*5+1)*48, top=30+index*340, width=600, height=320)
+        bounds = dict(left=(len(sets)*5+1)*48, top=30+index*420, width=700, height=400)
         item = dict(title=title, source=title, bounds=bounds,
-                    secondary_axis=dict(source="temperature", title="TC1实际温度"))
+                    secondary_axis=dict(enabled=True, source="glucose" if index else "temperature",
+                                        title="血糖" if index else "TC1实际温度"))
         cfg = config.build_chart_plan({"charts": [item]}, False, True)[0]
         primary, secondary = [], []
         for name, col, end in sets:
             x = ["同步性分析", 2, col, end, col]
             y = col + 1 + index
             primary.append((name, (x, ["同步性分析", 2, y, end, y]), None))
-            secondary.append((name+" TC1", (x, ["同步性分析", 2, col+3, end, col+3]), None))
-        plots.append((cfg, primary, secondary, [], (min(times), max(times)), title))
+            if not index:
+                secondary.append((name+" TC1", (x, ["同步性分析", 2, col+3, end, col+3]), None))
+        timeline = times
+        if index and glucose:
+            end = len(glucose)
+            secondary.append(("血糖", (["血糖", 1, 0, end, 0], ["血糖", 1, 1, end, 1]), None))
+            timeline = times + [t for t, _ in glucose]
+        plots.append((cfg, primary, secondary, [], (min(timeline), max(timeline)), title))
     events, _ = _parse_notes(notes, [min(times), max(times)]) if times else ([], "")
     return "同步性分析", plots, [], [], "", events
 
@@ -323,6 +336,8 @@ def _draw(wb, sheet, fmt, presets, plot, events):
     if secondary:
         alt = cfg["secondary_axis"]
         name = secondary[0][0] if len(secondary) == 1 else "ΔAd"
+        if cfg.get("source") == "Doppler":
+            name = "CONC"
         alt["title"] = alt.get("title") or name
         scale = config.resolve_axis_scale(alt.get("scale"), name, series.Values, presets)
         fmt._apply_axis_scale(api.Axes(2, 2), scale, alt.get("major_unit"), alt.get("minor_unit"),

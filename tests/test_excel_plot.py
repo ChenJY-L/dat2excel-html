@@ -101,17 +101,21 @@ class NativeTests(unittest.TestCase):
         project["bloodPressure"] = [
             {"time": "10:00:00", "sbp": 120, "dbp": 80},
             {"time": "10:01:00", "sbp": 125, "dbp": 82}]
-        results[0]["doppler"] = {"通道1": [None, 0, 4], "空": [None]*3}
+        results[0]["doppler"] = {"Flux1_LPF插值": [None, 0, 4], "空": [None]*3,
+                                 "Conc_LPF插值": [1, 2, 3], "Speed_LPF插值": [2, 3, 4],
+                                 "Conc_原始插值": [1, 3, 2]}
         results[0]["series"]["Diff35 1050"] = [0, .02, None]
         with _staging() as folder, patch("excel_plot.render") as render:
             exporter.export(project, results, folder)
             _, plan, writer = render.call_args.args[0][0]
         dop, weighted, vitals = plan[1][-3:]
+        self.assertEqual(weighted[0]["title"], "D35 1550 − k × 1050 vs. 血糖")
         self.assertEqual([(c["source"], c["bounds"]["left"], c["bounds"]["top"])
                           for c, *_ in (dop, weighted, vitals)],
                          [("Doppler", 400, 1600), ("WeightedDiff", 1100, 1600),
                           ("Vitals", 1800, 1600)])
-        self.assertEqual([s[0] for s in dop[1]], ["通道1"])
+        self.assertEqual([s[0] for s in dop[1]], ["Flux1_LPF插值", "Speed_LPF插值"])
+        self.assertEqual([s[0] for s in dop[2]], ["Conc_LPF插值", "Conc_原始插值"])
         self.assertEqual([s[0] for s in weighted[1]],
                          ["Diff35 1550-1×1050", "Diff35 1550-1.5×1050", "Diff35 1550-2×1050"])
         values = writer.keywords["tables"]["差分吸光度"][1][weighted[1][1][0]]
@@ -159,7 +163,19 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(plans[-1][2][0][1][0], ["血糖", 1, 0, 2, 0])
             self.assertEqual([x[0].split()[0] for x in plans[5][1]],
                              ["Diff12", "Diff23", "Diff34", "Diff45", "Diff35"])
-            self.assertEqual(len(jobs[2][1][1]), 2)
+            first, second = jobs[2][1][1]
+            for cfg, *_ in (first, second):
+                self.assertEqual((cfg["bounds"]["width"], cfg["bounds"]["height"]), (700, 400))
+            self.assertEqual([s[0] for s in first[2]], ["75M24 TC1", "75M25 TC1"])
+            self.assertEqual(second[2], [("血糖", (["血糖", 1, 0, 2, 0], ["血糖", 1, 1, 2, 1]), None)])
+            self.assertEqual([v for _, v in jobs[2][2].keywords["glucose"]], [5, 6])
+
+    def test_sync_without_glucose(self):
+        project, results = sample()
+        project["glucose"] = []
+        with _staging() as folder, patch("excel_plot.render") as render:
+            exporter.export(project, results, folder)
+            self.assertEqual(render.call_args.args[0][-1][1][1][1][2], [])
 
     @unittest.skipUnless(os.getenv("TEST_DESKTOP_EXCEL") == "1", "requires desktop Excel")
     def test_desktop_special(self):
@@ -170,13 +186,14 @@ class NativeTests(unittest.TestCase):
         project.update(template=cfg, heartRate=[{"time": "10:00:05", "value": 70}],
                        bloodPressure=[{"time": "10:00:00", "sbp": 120, "dbp": 80},
                                       {"time": "10:00:17", "sbp": 125, "dbp": 82}])
-        results[0]["doppler"] = {"通道1": [1, 2, 3]}
+        results[0]["doppler"] = {"通道1": [1, 2, 3], "CONC1_LPF插值": [10, 20, 30]}
         with _staging() as folder:
             name, = exporter.export(project, results[:1], folder)
             with inspect_book(folder / name) as wb:
                 sheet = wb.sheets["差分吸光度"]
                 self.assertEqual(len(sheet.charts), 3)
                 self.assertIn("多普勒", sheet.charts[0].api[1].SeriesCollection(1).Formula)
+                self.assertEqual(sheet.charts[0].api[1].SeriesCollection(2).AxisGroup, 2)
                 self.assertEqual(sheet.charts[1].api[1].SeriesCollection().Count, 4)
                 col = sheet.range("A1").expand("right").value.index("Diff35 1550-1.5×1050")+1
                 self.assertTrue(sheet.range((3, col)).api.HasFormula)
@@ -199,6 +216,9 @@ class NativeTests(unittest.TestCase):
                     if expected == 2:
                         self.assertEqual(wb.app.selection.address, "$A$1:$D$1")  # merged group title
                         self.assertEqual(sheet.charts[0].api[1].SeriesCollection().Count, 4)
+                        glucose = sheet.charts[1].api[1].SeriesCollection(3)
+                        self.assertEqual(glucose.AxisGroup, 2)
+                        self.assertIn("血糖", glucose.Formula)
                     else:
                         self.assertEqual(sheet.charts[0].api[1].SeriesCollection().Count, 6)
                     refs = []

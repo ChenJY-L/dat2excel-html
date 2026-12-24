@@ -211,7 +211,7 @@ def _one(project, group, result, template):
                          rows=rows, segments=result.get("segments", []))
 
 
-def _write_sync(book, blocks):
+def _write_sync(book, blocks, glucose):
     sheet = book.sheets[0]
     sheet.name = "同步性分析"
     for col, legend, times, data in blocks:
@@ -226,9 +226,12 @@ def _write_sync(book, blocks):
         sheet.range((2, col+1)).resize(1, 3).column_width = 21
         _write_columns(sheet, 3, col, times, data)
     _freeze(sheet, 2)
+    if glucose:
+        stamps, values = zip(*glucose)
+        _table(_sheet(book, "血糖"), stamps, {"血糖": values})
 
 
-def _sync(groups, results):
+def _sync(groups, results, glucose):
     sets, all_times, blocks = [], [], []
     for i, (group, result) in enumerate(zip(groups, results)):
         legend = group.get("legend") or group.get("probe") or group.get("name") or f"测头 {i+1}"
@@ -239,7 +242,7 @@ def _sync(groups, results):
         blocks.append((5*i+1, legend, times, data))
         if times:
             sets.append((legend, 5*i, len(times)+1))
-    return sets, all_times, partial(_write_sync, blocks=blocks)
+    return sets, all_times, partial(_write_sync, blocks=blocks, glucose=glucose)
 
 
 def export(project, results, folder, progress=None):
@@ -277,8 +280,10 @@ def export(project, results, folder, progress=None):
         names.append(name)
     if len(groups) > 1:
         name = "同步性分析.xlsx"
-        sets, times, writer = _sync(groups, results)
-        jobs.append((folder / name, excel_plot.sync_plan(sets, times, project.get("notes") or ""), writer))
+        # Glucose readings are shared across probes, not sampled on probe timelines.
+        glucose = data["glucose"] if project.get("settings", {}).get("ogtt", True) else []
+        sets, times, writer = _sync(groups, results, glucose)
+        jobs.append((folder / name, excel_plot.sync_plan(sets, times, project.get("notes") or "", glucose), writer))
         names.append(name)
     excel_plot.render(jobs, progress=progress)
     return names
