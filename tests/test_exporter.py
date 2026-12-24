@@ -35,7 +35,7 @@ def inspect_book(path):
 
 
 class ExporterTests(unittest.TestCase):
-    def test_timed_measurements_are_independent_and_sorted(self):
+    def test_shared_timeline_is_sorted_and_sparse(self):
         project = dict(glucose=[dict(time="12:01", value=5)], tdc=32,
                        tdcRecords=[dict(time="12:04", value=0)],
                        bloodPressure=[dict(time="12:03", sbp=120, dbp=80),
@@ -45,11 +45,26 @@ class ExporterTests(unittest.TestCase):
         data, writer = exporter._one(project, {}, result, {"charts": []})
         tables = writer.keywords["tables"]
         self.assertEqual(data["glucose"], [(721/1440, 5)])
-        self.assertEqual(tables["血压"], ([722/1440, 723/1440],
-                                         {"收缩压": [115, 120], "舒张压": [75, 80]}))
-        self.assertEqual(tables["TDC"], ([724/1440], {"TDC": [0]}))
-        self.assertEqual(tables["心率"], ([725/1440], {"心率": [68]}))
+        times, columns = writer.keywords["timeline"]
+        self.assertEqual(times, [i/1440 for i in range(721, 726)])
+        self.assertEqual(list(columns), ["血糖", "TDC", "收缩压", "舒张压", "腋下核心温度", "心率"])
+        self.assertEqual(columns["收缩压"], [None, 115, 120, None, None])
+        self.assertEqual(columns["舒张压"], [None, 75, 80, None, None])
+        self.assertEqual(columns["TDC"], [None, None, None, 0, None])
+        self.assertEqual(columns["心率"], [None]*4 + [68])
+        self.assertEqual(columns["腋下核心温度"], [None]*5)
+        self.assertFalse({"血糖", "血压", "TDC", "心率", "腋下核心温度"} & tables.keys())
         self.assertIn(("基础 TDC", 32), writer.keywords["rows"])
+
+    def test_shared_timeline_preserves_duplicate_readings_and_seconds(self):
+        project = dict(glucose=[dict(time="12:00", value=5), dict(time="12:00", value=6)],
+                       heartRate=[dict(time="12:00:00", value=70), dict(time="12:00:01", value=71)])
+        result = dict(date="20260818", times=["12:00:01"], series={})
+        _, writer = exporter._one(project, {}, result, {"charts": []})
+        times, columns = writer.keywords["timeline"]
+        self.assertEqual(times, [.5, .5, 43201/86400])
+        self.assertEqual(columns["血糖"], [5, 6, None])
+        self.assertEqual(columns["心率"], [70, None, 71])
 
     def test_invalid_json_cannot_silently_export_blank_plot(self):
         data = {"date": "20260818", "times": ["08:00:00"], "series": {"Diff35 1050": [0]}}
@@ -78,9 +93,9 @@ class ExporterTests(unittest.TestCase):
             with inspect_book(folder / names[0]) as wb:
                 chart = wb.sheets["差分吸光度"].charts[0].api[1]
                 self.assertEqual(chart.ChartTitle.Text, "自定义图")
-                self.assertIn("血糖", chart.SeriesCollection(2).Formula)
+                self.assertIn("实验信息", chart.SeriesCollection(2).Formula)
                 self.assertIn("差分吸光度", chart.SeriesCollection(1).Formula)
-                self.assertEqual(wb.sheets["实验信息"]["B3"].value, "001")
-                notes = wb.sheets["实验信息"]["B11"]
+                self.assertEqual(wb.sheets["实验信息"]["J4"].value, "001")
+                notes = wb.sheets["实验信息"]["J12"]
                 self.assertFalse(notes.api.HasFormula)
                 self.assertEqual(notes.value, project["notes"])

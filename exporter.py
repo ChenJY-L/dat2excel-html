@@ -93,7 +93,7 @@ def _write_columns(sheet, row, col, times, data):
         return
     if any(len(values) != len(times) for values in data.values()):
         raise ValueError(f"{sheet.name} 的数据长度与时间不匹配")
-    minute_only = sheet.name in {label for label, _ in RECORDS.values()} and all(
+    minute_only = sheet.name in {"实验信息", "相对心脏高度"} and all(
         abs(t*1440 - round(t*1440)) < 1e-8 for t in times)
     sheet.range((row, col)).resize(len(times), 1).number_format = "hh:mm" if minute_only else "hh:mm:ss"
     # Transfer numeric matrices in blocks, not one COM call per cell.
@@ -128,7 +128,60 @@ def _write_formulas(sheet, refs, formulas, series):
             cells.api.FormulaR1C1 = tuple((formula if v is not None else "",) for v in values)
 
 
-def _write_probe(book, tables, formulas, summary, rows, segments):
+def _timeline(project):
+    records, columns = {}, {}
+    for key, (_, fields) in RECORDS.items():
+        if key == "heartHeight":
+            continue
+        columns.update({title: [] for title in fields.values()})
+        # Align repeated readings by occurrence rather than overwriting them.
+        counts = {}
+        for point in project.get(key, []):
+            t = _seconds(point["time"]) / 86400
+            n = counts.get(t, 0)
+            counts[t] = n + 1
+            row = records.setdefault((t, n), {})
+            row.update({title: point[field] for field, title in fields.items()})
+    times = []
+    for (t, _), row in sorted(records.items()):
+        times.append(t)
+        for title, values in columns.items():
+            values.append(row.get(title))
+    return times, columns
+
+
+def _info_rows(project, groups, results):
+    rows = []
+    for i, (group, result) in enumerate(zip(groups, results), 1):
+        if len(groups) > 1:
+            rows.append(("测头组", str(i)))
+        rows.append(("实验日期", result["date"]))
+        rows += [(label, group.get(key)) for label, key in (
+            ("实验名称", "name"), ("测头编号", "probe"), ("测量部位", "site"),
+            ("固定方式", "fix"), ("同步性图例", "legend"))]
+    rows += [(label, project.get(key)) for label, key in (
+        ("受试者", "subject"), ("基础 TDC", "tdc"), ("基础收缩压", "sbp"),
+        ("基础舒张压", "dbp"), ("体感温度", "feltTemperature"),
+        ("特殊情况", "specialNotes"), ("自由标注", "notes"))
+        if key in ("subject", "notes") or project.get(key) not in (None, "")]
+    return rows
+
+
+def _write_info(book, timeline, rows):
+    info = _sheet(book, "实验信息")
+    _table(info, *timeline)
+    _header(info, 1, 9, ["实验信息", "内容"])
+    info.range("I1").column_width = 18
+    info.range("J1").column_width = 65
+    values = info.range("I2").resize(len(rows), 2)
+    # Preserve leading zeros, newlines and literal strings beginning with '='.
+    values.number_format = "@"
+    values.wrap_text = True
+    values.value = rows
+    values.rows.autofit()
+
+
+def _write_probe(book, tables, formulas, summary, rows, segments, timeline):
     for i, (name, (times, data)) in enumerate(tables.items()):
         sheet = book.sheets[0] if i == 0 else _sheet(book, name)
         if not i:
@@ -141,15 +194,7 @@ def _write_probe(book, tables, formulas, summary, rows, segments):
         _table(sheet, times, data)
         if name == SHEETS[4]:
             _write_formulas(sheet, _refs(name, times, data), formulas, data)
-    info = _sheet(book, "实验信息")
-    info.range("A1").column_width = 18
-    info.range("B1").column_width = 65
-    values = info.range("A1").resize(len(rows), 2)
-    # Preserve leading zeros, newlines and literal strings beginning with '='.
-    values.number_format = "@"
-    values.wrap_text = True
-    values.value = rows
-    values.rows.autofit()
+    _write_info(book, timeline, rows)
     seg = _sheet(book, "基准分段")
     _header(seg, 1, 1, ["分段起点", "目标基准", "匹配基准", "周期"])
     seg.range("A1:D1").column_width = 16
@@ -159,7 +204,7 @@ def _write_probe(book, tables, formulas, summary, rows, segments):
                                  for s in segments]
 
 
-def _one(project, group, result, template):
+def _one(project, group, result, template, timeline=None):
     times = _times(result)
     series = dict(result["series"])
     raw = result.get("raw", {})
@@ -209,46 +254,42 @@ def _one(project, group, result, template):
         base = result["unadjusted"]
         tables["单环吸光度-原始"] = (times, _columns(base, True))
         tables["差分吸光度-原始"] = (times, _columns(base, False))
-    for key, (label, fields) in RECORDS.items():
-        if key == "heartHeight":
-            points = project.get(key, []) + split_heights(project.get("notes") or "")[0]
-            if points:
-                stamps, heights = _height_steps(points, times)
-                if stamps:
-                    tables[label] = (stamps, {fields["value"]: heights})
-            continue
-        points = sorted(project.get(key, []), key=lambda p: _seconds(p["time"]))
-        if points or key == "glucose":
-            tables[label] = ([_seconds(p["time"])/86400 for p in points],
-                             {title: [p[field] for p in points] for field, title in fields.items()})
-    glucose = list(zip(tables["血糖"][0], tables["血糖"][1]["血糖"]))
+    points = project.get("heartHeight", []) + split_heights(project.get("notes") or "")[0]
+    if points:
+        stamps, heights = _height_steps(points, times)
+        if stamps:
+            label, fields = RECORDS["heartHeight"]
+            tables[label] = (stamps, {fields["value"]: heights})
     if result.get("doppler"):
         doppler_times = ([_seconds(t)/86400 for t in result["doppler_times"]]
                          if "doppler_times" in result else times)
         tables["多普勒"] = (doppler_times, result["doppler"])
-    rows = [("实验日期", result["date"])]
-    rows += [(label, group.get(key)) for label, key in (
-        ("实验名称", "name"), ("测头编号", "probe"), ("测量部位", "site"),
-        ("固定方式", "fix"), ("同步性图例", "legend"))]
-    rows += [(label, project.get(key)) for label, key in (
-        ("受试者", "subject"), ("基础 TDC", "tdc"), ("基础收缩压", "sbp"),
-        ("基础舒张压", "dbp"), ("体感温度", "feltTemperature"),
-        ("特殊情况", "specialNotes"), ("自由标注", "notes"))
-        if key in ("subject", "notes") or project.get(key) not in (None, "")]
+    rows = _info_rows(project, [group], [result])
+    if timeline is None:
+        timeline = _timeline(project)
+    stamps, columns = timeline
+    shared = _refs("实验信息", stamps, columns)
+    glucose = [(t, v) for t, v in zip(stamps, columns["血糖"]) if v is not None]
     measurements = {}
-    for label in ("心率", "血压", "多普勒", "腋下核心温度", "相对心脏高度"):
+    for key in ("heartRate", "bloodPressure", "coreTemperature"):
+        label, fields = RECORDS[key]
+        titles = fields.values()
+        actual = [t for i, t in enumerate(stamps) if any(columns[k][i] is not None for k in titles)]
+        if actual:
+            measurements[label] = (actual, {k: shared[k] for k in titles})
+    for label in ("多普勒", "相对心脏高度"):
         if label in tables:
             stamps, values = tables[label]
             refs_by_name = _refs(label, stamps, values)
             measurements[label] = (stamps, {key: ref for key, ref in refs_by_name.items()
                                              if any(v is not None for v in values[key])})
     data = dict(refs=refs, measurements=measurements, temp_refs=_refs(SHEETS[7], *tables[SHEETS[7]]), temps=temp,
-                glucose_refs=_refs("血糖", *tables["血糖"]), times=times, glucose=glucose)
+                glucose_refs={"血糖": shared["血糖"]} if glucose else {}, times=times, glucose=glucose)
     return data, partial(_write_probe, tables=tables, formulas=formulas, summary=summary,
-                         rows=rows, segments=result.get("segments", []))
+                         rows=rows, timeline=timeline, segments=result.get("segments", []))
 
 
-def _write_sync(book, blocks, glucose):
+def _write_sync(book, blocks, timeline, rows):
     sheet = book.sheets[0]
     sheet.name = "同步性分析"
     for col, legend, times, data in blocks:
@@ -263,12 +304,10 @@ def _write_sync(book, blocks, glucose):
         sheet.range((2, col+1)).resize(1, 3).column_width = 21
         _write_columns(sheet, 3, col, times, data)
     _freeze(sheet, 2)
-    if glucose:
-        stamps, values = zip(*glucose)
-        _table(_sheet(book, "血糖"), stamps, {"血糖": values})
+    _write_info(book, timeline, rows)
 
 
-def _sync(groups, results, glucose):
+def _sync(groups, results, timeline, rows):
     sets, all_times, blocks = [], [], []
     for i, (group, result) in enumerate(zip(groups, results)):
         legend = group.get("legend") or group.get("probe") or group.get("name") or f"测头 {i+1}"
@@ -279,7 +318,7 @@ def _sync(groups, results, glucose):
         blocks.append((5*i+1, legend, times, data))
         if times:
             sets.append((legend, 5*i, len(times)+1))
-    return sets, all_times, partial(_write_sync, blocks=blocks, glucose=glucose)
+    return sets, all_times, partial(_write_sync, blocks=blocks, timeline=timeline, rows=rows)
 
 
 def export(project, results, folder, progress=None):
@@ -302,6 +341,7 @@ def export(project, results, folder, progress=None):
         raise ValueError("导出目录必须为空")
     import excel_plot
     template = excel_plot.prepare(template)
+    timeline = _timeline(project)
     jobs = []
     names, used = [], {"同步性分析.xlsx".casefold()}
     for result, group in zip(results, groups):
@@ -312,15 +352,16 @@ def export(project, results, folder, progress=None):
         while name.casefold() in used:
             name, n = f"{base}-{n}.xlsx", n+1
         used.add(name.casefold())
-        data, writer = _one(project, group, result, template)
+        data, writer = _one(project, group, result, template, timeline)
         jobs.append((folder / name, excel_plot.plan(template, data, project), writer))
         names.append(name)
     if len(groups) > 1:
         name = "同步性分析.xlsx"
         # Glucose readings are shared across probes, not sampled on probe timelines.
         glucose = data["glucose"] if project.get("settings", {}).get("ogtt", True) else []
-        sets, times, writer = _sync(groups, results, glucose)
-        jobs.append((folder / name, excel_plot.sync_plan(sets, times, project.get("notes") or "", glucose), writer))
+        sets, times, writer = _sync(groups, results, timeline, _info_rows(project, groups, results))
+        jobs.append((folder / name, excel_plot.sync_plan(sets, times, project.get("notes") or "", glucose,
+                                                        data["glucose_refs"].get("血糖")), writer))
         names.append(name)
     excel_plot.render(jobs, progress=progress)
     return names

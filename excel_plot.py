@@ -220,7 +220,7 @@ def plan(template, data, project):
             config.get_annotations(template), remarks, events)
 
 
-def sync_plan(sets, times, notes="", glucose=()):
+def sync_plan(sets, times, notes="", glucose=(), glucose_ref=None):
     plots = []
     for index, title in enumerate(("Diff35 1050", "Diff35 1550-1050")):
         bounds = dict(left=(len(sets)*5+1)*48, top=30+index*420, width=700, height=400)
@@ -237,8 +237,7 @@ def sync_plan(sets, times, notes="", glucose=()):
                 secondary.append((name+" TC1", (x, ["同步性分析", 2, col+3, end, col+3]), None))
         timeline = times
         if index and glucose:
-            end = len(glucose)
-            secondary.append(("血糖", (["血糖", 1, 0, end, 0], ["血糖", 1, 1, end, 1]), None))
+            secondary.append(("血糖", glucose_ref, None))
             timeline = times + [t for t, _ in glucose]
         plots.append((cfg, primary, secondary, [], (min(timeline), max(timeline)), title))
     events, _ = _parse_notes(notes, [min(times), max(times)]) if times else ([], "")
@@ -345,6 +344,8 @@ def _draw(wb, sheet, fmt, presets, plot, events):
         _add_series(api, wb, item, style, fmt)
     for item in secondary:
         series = _add_series(api, wb, item, style, fmt, True)
+    if any(ref[0][0] == "实验信息" for _, ref, _ in primary + secondary):
+        api.DisplayBlanksAs = 3  # xlInterpolated: connect measured points across empty cells.
     if secondary:
         alt = cfg["secondary_axis"]
         name = secondary[0][0] if len(secondary) == 1 else "ΔAd"

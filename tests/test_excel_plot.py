@@ -81,7 +81,7 @@ class NativeTests(unittest.TestCase):
                 boxes = [s.api.TextFrame2.TextRange for s in sheet.shapes if s.api.Type == 17]
                 self.assertEqual(sorted(b.Font.Size for b in boxes), [28, 40, 40])
                 self.assertTrue(any("测试备注" in b.Text and "开始" not in b.Text for b in boxes))
-                info = dict(wb.sheets["实验信息"].range("A1").expand("table").value)
+                info = dict(wb.sheets["实验信息"].range("I2").expand("table").value)
                 self.assertEqual(info["自由标注"], project["notes"])
                 for i, count in enumerate((2, 2, 2)):
                     api = sheet.charts[i].api[1]
@@ -138,8 +138,8 @@ class NativeTests(unittest.TestCase):
         self.assertAlmostEqual(values[1], -.02)
         self.assertIsNone(values[2])
         self.assertEqual([s[0] for s in vitals[1]], ["心率", "舒张压"])
-        self.assertEqual(vitals[1][0][1][0], ["心率", 1, 0, 1, 0])
-        self.assertEqual(vitals[2][0][:2], ("收缩压", (["血压", 1, 0, 2, 0], ["血压", 1, 1, 2, 1])))
+        self.assertEqual(vitals[1][0][1][0], ["实验信息", 1, 0, 5, 0])
+        self.assertEqual(vitals[2][0][:2], ("收缩压", (["实验信息", 1, 0, 5, 0], ["实验信息", 1, 3, 5, 3])))
 
     def test_dual_layout_and_notes(self):
         project, results = sample()
@@ -153,7 +153,7 @@ class NativeTests(unittest.TestCase):
                         for c, _, alt, *_ in plan[1]}
                 self.assertEqual(grid[400, 400], ("Diff23", ["Default3"]))
                 self.assertEqual(grid[400, 800], ("Diff34", ["腋下核心温度"]))
-                self.assertEqual(writer.keywords["tables"]["腋下核心温度"][1]["腋下核心温度"], [36.5, 36.6])
+                self.assertEqual(writer.keywords["timeline"][1]["腋下核心温度"], [36.5, None, None, 36.6])
                 self.assertEqual(grid[400, 1200], ("Diff1219", ["血糖"]))
                 self.assertEqual(grid[1100, 1200], ("Diff1550-Diff1050", ["TC1实际输出功率"]))
                 self.assertEqual(grid[1100, 1600], ("WeightedDiff", ["血糖"]))
@@ -176,15 +176,15 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(len(plans[0][1]), 6)
             self.assertEqual(plans[0][2], [])  # 没有高度记录时不绘制副轴
             self.assertEqual(plans[1][2][0][1][1], ["温度数据", 1, 2, 3, 2])
-            self.assertEqual(plans[-1][2][0][1][0], ["血糖", 1, 0, 2, 0])
+            self.assertEqual(plans[-1][2][0][1][0], ["实验信息", 1, 0, 2, 0])
             self.assertEqual([x[0].split()[0] for x in plans[5][1]],
                              ["Diff12", "Diff23", "Diff34", "Diff45", "Diff35"])
             first, second = jobs[2][1][1]
             for cfg, *_ in (first, second):
                 self.assertEqual((cfg["bounds"]["width"], cfg["bounds"]["height"]), (700, 400))
             self.assertEqual([s[0] for s in first[2]], ["75M24 TC1", "75M25 TC1"])
-            self.assertEqual(second[2], [("血糖", (["血糖", 1, 0, 2, 0], ["血糖", 1, 1, 2, 1]), None)])
-            self.assertEqual([v for _, v in jobs[2][2].keywords["glucose"]], [5, 6])
+            self.assertEqual(second[2], [("血糖", (["实验信息", 1, 0, 2, 0], ["实验信息", 1, 1, 2, 1]), None)])
+            self.assertEqual(jobs[2][2].keywords["timeline"][1]["血糖"], [5, 6])
 
     def test_sync_without_glucose(self):
         project, results = sample()
@@ -237,7 +237,7 @@ class NativeTests(unittest.TestCase):
                         self.assertEqual(sheet.charts[0].api[1].SeriesCollection().Count, 4)
                         glucose = sheet.charts[1].api[1].SeriesCollection(3)
                         self.assertEqual(glucose.AxisGroup, 2)
-                        self.assertIn("血糖", glucose.Formula)
+                        self.assertIn("实验信息", glucose.Formula)
                     else:
                         series = sheet.charts[0].api[1].SeriesCollection()
                         self.assertEqual(series.Count, 7)
@@ -253,7 +253,7 @@ class NativeTests(unittest.TestCase):
                             self.assertEqual(series.ChartType, 74)
                             refs.append(series.Formula)
                     if expected == 25:
-                        for source in ["单环吸光度", "差分吸光度", "温度数据", "血糖", "腋下核心温度"]:
+                        for source in ["单环吸光度", "差分吸光度", "温度数据", "实验信息"]:
                             self.assertTrue(any(source in formula for formula in refs))
                         headers = sheet.range("A1").expand("right").value
                         col = headers.index("Diff35 1550-1050") + 1
