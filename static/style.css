@@ -1,4 +1,9 @@
 *{box-sizing:border-box}
+#aiDialog{width:min(420px,94vw);border:1px solid var(--line);border-radius:14px;padding:22px;color:inherit;box-shadow:0 18px 60px #112b3926}
+#aiDialog::backdrop{background:#142f4066}
+#aiDialog p,#aiDialog label{margin:10px 0}
+#aiSource,#aiMessage{color:var(--accent)}
+#aiDelete,#aiMessage.failed{color:#ac3535}
 [hidden]{display:none!important}
 :root{font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;color:#1b3441;background:#f4f7fa;--accent:#08776c;--line:#dce5e9}
 body,h1,h2,h3,p{margin:0}header,.row,#actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -27,6 +32,15 @@ h1{font-size:25px;letter-spacing:-.5px}h2{font-size:17px}h3{font-size:14px}summa
 .badge{padding:3px 9px;background:#e5f5f2;color:var(--accent);border-radius:20px;font-size:12px;white-space:nowrap}
 table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}td,th{padding:10px;border-bottom:1px solid #e8eef2}th{font-size:12px;color:#617582}
 .scroll{overflow:auto}tr:last-child td{border:none}
+#labReview:not(:empty){margin:16px 0;font-variant-numeric:tabular-nums}
+#labReview .scroll{margin-top:8px;border:1px solid var(--line);border-radius:9px;max-height:420px}
+#labReview thead th{position:sticky;top:0;background:#edf6f5;color:#285c59}
+#labReview th small{display:block;font-size:11px;font-weight:400}
+#labReview td,#labReview th{padding:6px 9px}
+#labReview tbody th{font-size:13px;color:var(--accent)}
+#labReview tbody tr:hover{background:#f1faf8}
+#labReview td:last-child{white-space:normal;overflow-wrap:anywhere;min-width:155px;font-size:13px}
+#labReview .missing{color:#acbdc5}
 .empty{text-align:center;padding:60px 20px}.empty p{margin:10px 0 22px}
 .work{display:grid;grid-template-columns:326px minmax(0,1fr);gap:18px;margin:6px 2% 36px}
 .work.closed{grid-template-columns:minmax(0,1fr)}.closed aside{display:none}

@@ -135,13 +135,156 @@ async function home(){
 async function openDoc(id){
  probeOptions(await call('/api/probes'));
  doc=id?await call(api+'/'+id):await call(api,'POST');p=doc.data;
+ lab={};
  step=p.ready?2:id&&p.groups.length?1:0;active=0;preview=[];linked=true;raw=false;limits=['',''];
  msg('');status('已保存');render();if(step===2)await refresh();
 }
 const groupName=i=>p.groups[i].legend||p.groups[i].probe||'测头 '+(i+1);
+let lab={};
+function labForm(){
+ return `<label>实验记录<textarea id="labText" rows="4" maxlength="4000" placeholder="血压：120/80、125/82&#10;左前臂TDC：32、33、34&#10;09:30 血糖：5.6">${esc(lab.text)}</textarea></label>
+ <div class="row">${button('识别并填入','recognize','primary')}${check('labCloud','使用 DeepSeek',lab.cloud)}</div>
+ <small>默认本地识别，每行一项。勾选后将原文发送至 DeepSeek，请先脱敏。原文仅暂存于当前页面。</small>
+ <div id="labStatus" role="status"></div>
+ ${step===0?'<div id="labReview">'+labReview()+'</div>':''}`;
+}
+function labReview(){
+ const times=new Map(),untimed=[];
+ function rowsAt(time){
+  const t=sec(time);
+  if(!times.has(t))times.set(t,[{notes:[]}]);
+  return times.get(t);
+ }
+ for(const key of Object.keys(recordTypes)){
+  for(const point of p[key]||[]){
+   if(!point.time)continue;
+   const rows=rowsAt(point.time);
+   let row=rows.find(r=>!r[key]);
+   if(!row){row={notes:[]};rows.push(row)}
+   row[key]=point;
+  }
+ }
+ for(const raw of (p.notes||'').split(/\r?\n/)){
+  const line=raw.trim().replace(/^备注[:：]?\s*/,'');
+  if(!line)continue;
+  const m=line.match(/^((?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)\s+(.+)$/);
+  if(m)rowsAt(m[1])[0].notes.push(m[2]);
+  else untimed.push(line);
+ }
+ if(!times.size&&!untimed.length)return '';
+ const body=[];
+ for(const [seconds,rows] of [...times].sort(([a],[b])=>a-b)){
+  const time=clock(seconds).slice(0,seconds%60?8:5);
+  for(const row of rows){
+   const bp=row.bloodPressure;
+   const cells=[bp? [bp.sbp,bp.dbp].map(v=>v===''||v==null?'—':v).join('/') :null,
+    row.heartRate?.value,row.tdcRecords?.value,row.coreTemperature?.value,row.glucose?.value];
+   body.push(`<tr><th scope="row">${time}</th>${cells.map(v=>v==null||v===''?'<td class="missing">—</td>':'<td>'+esc(v)+'</td>').join('')}
+    <td>${row.notes.map(esc).join('<br>')}</td></tr>`);
+  }
+ }
+ for(const note of untimed)body.push('<tr><th scope="row">无时间</th><td colspan="6">'+esc(note)+'</td></tr>');
+ return `<div class="row"><h2>测量记录核对</h2><small>已填入 · ${times.size} 个时间点</small></div>
+ <div class="scroll"><table aria-label="已填入的测量记录"><thead><tr>
+ <th>时间</th><th>血压<small>mmHg</small></th><th>心率<small>bpm</small></th><th>TDC</th>
+ <th>腋温<small>℃</small></th><th>血糖<small>mmol/L</small></th><th>活动与备注</th>
+ </tr></thead><tbody>${body.join('')}</tbody></table></div>`;
+}
+function refreshLabReview(){
+ if($('labReview'))$('labReview').innerHTML=labReview();
+}
+function mergeLab(data){
+ const changes={}, conflicts=[];
+ const titles={subject:'受试者',feltTemperature:'体感温度',specialNotes:'特殊情况'};
+ for(const [key,value] of Object.entries(data.fields)){
+  if(!p[key]?.trim())changes[key]=value;
+  else if(p[key].trim()!==value)conflicts.push({key,title:titles[key],value});
+ }
+ const lines=(p.notes||'').split(/\r?\n/);
+ const known=new Set(lines.map(s=>s.trim().replace(/^备注[:：]?\s*/,'')));
+ for(const note of data.notes){
+  if(known.has(note))continue;
+  const title=note.split('：')[0];
+  const index=lines.findIndex(s=>s.trim().replace(/^备注[:：]?\s*/,'').replace(':','：').startsWith(title+'：'));
+  if(index>=0&&/(血压|心率|TDC|腋下核心温度|血糖)$/.test(title)){
+   conflicts.push({key:'notes',index,title,value:'备注：'+note});continue;
+  }
+  known.add(note);
+  changes.notes=[changes.notes??p.notes,'备注：'+note].filter(Boolean).join('\n');
+ }
+ for(const event of data.events||[]){
+  if(known.has(event))continue;
+  known.add(event);
+  changes.notes=[changes.notes??p.notes,event].filter(Boolean).join('\n');
+ }
+ for(const [key,points] of Object.entries(data.records)){
+  const rows=[...(p[key]||[])];
+  for(const point of points){
+   const index=rows.findIndex(row=>row.time&&sec(row.time)===sec(point.time));
+   if(index<0){rows.push(point);changes[key]=rows;continue}
+   const keys=Object.keys(recordTypes[key][1]);
+   if(keys.some(k=>rows[index][k]!==point[k])){
+    conflicts.push({key,index,title:point.time+' '+recordTypes[key][0],value:point});
+   }
+  }
+ }
+ return {changes,conflicts};
+}
+function applyLab(changes,conflicts=[]){
+ const keys=Object.keys(changes);
+ if(conflicts.length)lab.undo=null;
+ if(keys.length){
+  lab.undo={};
+  for(const key of keys){
+   lab.undo[key]={old:p[key],after:JSON.stringify(changes[key])};
+   p[key]=changes[key];
+  }
+  touch();
+  updateLab(keys);
+ }
+ const box=$('labStatus');
+ const updated=keys.map(k=>recordTypes[k]?.[0]||({subject:'受试者',notes:'备注',feltTemperature:'体感温度',specialNotes:'特殊情况'})[k]);
+ box.textContent=keys.length?'已更新：'+updated.join('、')+'。':conflicts.length?'已保留冲突原值。':'没有新增内容。';
+ if(lab.undo)box.insertAdjacentHTML('beforeend',button('撤销','undoLab'));
+ lab.conflicts=conflicts;
+ conflicts.forEach(({key,index,title,value},i)=>{
+  const label=typeof value==='string'?value:Object.keys(recordTypes[key][1]).map(k=>value[k]).join('/');
+  box.insertAdjacentHTML('beforeend',`<div>${esc(title)} 冲突 ${button('改用 '+esc(label),'resolveLab:'+i)}</div>`);
+ });
+ lab.version=sequence;
+}
+function updateLab(keys){
+ refreshLabReview();
+ if($('measure'))$('measure').innerHTML=measurements();
+ for(const key of keys){
+  document.querySelectorAll('[data-path="'+key+'"],[data-path^="'+key+'."]').forEach(el=>{
+   if(el.dataset.path===key)el.value=p[key]??'';
+   el.animate([{backgroundColor:'#adf1db'},{backgroundColor:'transparent'}],1800);
+  });
+ }
+ if(step===2){
+  $('crumb').textContent=p.date+' · '+(p.subject||'实验工作台');
+  p.groups.forEach((g,i)=>{if($('filename'+i))$('filename'+i).textContent=filename(g)});
+  draw();
+ }
+}
+async function recognize(){
+ const input=$('labText'),box=$('labStatus'),btn=document.querySelector('[data-cmd="recognize"]');
+ if(!input.value.trim())return input.focus();
+ btn.disabled=true;box.textContent='识别中…';
+ const text=input.value;
+ try{
+  const data=await call('/api/lab-notes','POST',{text,cloud:$('labCloud').checked});
+  if(input.isConnected&&text===input.value) {
+   const {changes,conflicts}=mergeLab(data);
+   applyLab(changes,conflicts);
+  }else box.textContent='原文已变更，请重新识别';
+ }catch(e){box.textContent=e.message}
+ finally{btn.disabled=false}
+}
 function common(){
  const legacy=[['基础 TDC','tdc'],['基础收缩压','sbp'],['基础舒张压','dbp']].filter(([,k])=>p[k]!=null&&p[k]!=='');
- return `${field('受试者','subject','text','例如 S001')}
+ return `${labForm()}${field('受试者','subject','text','例如 S001')}
  ${legacy.length?'<small>历史基础值（未记录时间）</small><div class="grid">'+legacy.map(([label,k])=>field(label,k,'number')).join('')+'</div>':''}
  <div class="grid">${field('体感温度','feltTemperature','text','例如 偏热')}${field('特殊情况','specialNotes')}</div>
  <label>自由标注<textarea rows="5" data-path="notes" placeholder="10:00 开始测量&#10;10:05-10:15 加热&#10;备注：室温稳定">${esc(p.notes)}</textarea></label>
@@ -452,10 +595,73 @@ async function editCharts(){
  document.body.append(dialog);
  dialog.showModal();
 }
+function showAIStatus(s){
+ $('aiSettings').hidden=!s.local;
+ $('aiDelete').hidden=!s.saved;
+ $('aiSource').textContent=s.saved?'已配置 · 服务器加密保存':s.environment?'已配置 · 环境变量':'尚未配置共享 Key';
+}
+const aiPath='/api/ai-settings';
+call(aiPath).then(showAIStatus).catch(()=>{});
+$('aiDialog').onclose=()=>{
+ $('aiKey').value=$('aiCode').value=$('aiMessage').textContent='';
+};
+async function configureAI(action){
+ const message=$('aiMessage'),key=$('aiKey').value.trim(),code=$('aiCode').value.trim();
+ if(!code)return $('aiCode').focus();
+ if(action==='save'&&!key)return $('aiKey').focus();
+ if(action==='delete'&&!confirm('删除已保存的共享 Key？若服务器配置了环境变量，将恢复使用环境变量。'))return;
+ const controls=$('aiDialog').querySelectorAll('button,input');
+ controls.forEach(el=>el.disabled=true);
+ message.className='';message.textContent='处理中…';
+ try{
+  const result=await call(aiPath,'POST',{action,key:action==='delete'?'':key,code});
+  showAIStatus(result);
+  if(action!=='test')$('aiKey').value='';
+  message.textContent=action==='save'?'已保存，立即生效。':action==='delete'?'已删除。':key?'新 Key 连接成功，尚未保存。':'当前配置连接成功。';
+ }catch(e){
+  message.className='failed';
+  message.textContent=e.message==='未授权操作'?'管理码错误或非本机访问':e.message;
+ }finally{controls.forEach(el=>el.disabled=false)}
+}
 async function command(cmd){
  const [action,arg,num]=cmd.split(':'),i=Number(arg);
  msg('');
  switch(action){
+ case 'aiSettings':showAIStatus(await call(aiPath));$('aiDialog').showModal();return;
+ case 'aiClose':$('aiDialog').close();return;
+ case 'aiSave':return configureAI('save');
+ case 'aiTest':return configureAI('test');
+ case 'aiDelete':return configureAI('delete');
+ case 'recognize':return recognize();
+ case 'resolveLab':{
+  if(sequence!==lab.version)throw Error('数据已修改，请重新识别');
+  const {key,index,value}=lab.conflicts[i];
+  if(!lab.undo){
+   lab.undo={};
+   $('labStatus').insertAdjacentHTML('beforeend',button('撤销','undoLab'));
+  }
+  if(!lab.undo[key])lab.undo[key]={old:p[key]};
+  if(index==null)p[key]=value;
+  else if(key==='notes'){
+   const lines=p.notes.split(/\r?\n/);
+   lines[index]=value;p.notes=lines.join('\n');
+  }else p[key]=p[key].map((row,j)=>j===index?value:row);
+  lab.undo[key].after=JSON.stringify(p[key]);
+  touch();updateLab([key]);lab.version=sequence;
+  document.querySelector('[data-cmd="resolveLab:'+i+'"]').parentElement.remove();
+  return;
+ }
+ case 'undoLab':{
+  const restored=[],skipped=[];
+  for(const [key,{old,after}] of Object.entries(lab.undo)){
+   if(JSON.stringify(p[key])!==after){skipped.push(key);continue}
+   p[key]=old;restored.push(key);
+  }
+  if(restored.length){touch();updateLab(restored)}
+  lab.undo=null;
+  $('labStatus').textContent=skipped.length?'已跳过后续修改的字段，其余已撤销':'已撤销';
+  return;
+ }
  case 'home':return home();
  case 'new':return openDoc();
  case 'open':return openDoc(arg);
@@ -528,9 +734,12 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
  const t=e.target,path=t.dataset.path;
+ if(t.id==='labText')lab.text=t.value;
+ if(t.id==='labCloud')lab.cloud=t.checked;
  if(!path)return;
  const [obj,key]=access(path);
  obj[key]=t.type==='checkbox'?t.checked:t.type==='number'&&t.value!==''?Number(t.value):t.type==='time'?t.value.slice(0,5):t.value;
+ if(path==='notes')refreshLabReview();
  touch();
  if(path.startsWith('groups.')||path==='subject')p.groups.forEach((g,i)=>{if($('filename'+i))$('filename'+i).textContent=filename(g)});
 });

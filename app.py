@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import threading
@@ -16,6 +17,7 @@ from flask import Flask, abort, g, jsonify, request, send_file
 
 import doppler
 import engine
+import lab_notes
 from measurements import RECORDS, validate_records
 
 ROOT = Path(__file__).resolve().parent
@@ -61,12 +63,15 @@ def upload_name(name, suffix):
 
 def create_app(storage=None):
     app = Flask(__name__)
+    app.config["AI_ADMIN_CODE"] = os.getenv("DATA2EXCEL_ADMIN_CODE") or secrets.token_urlsafe(12)
     app.config["MAX_CONTENT_LENGTH"] = 256 * 1024 * 1024
     root = Path(storage or os.getenv("DATA2EXCEL_HOME") or ROOT / "instance").resolve()
     root.mkdir(parents=True, exist_ok=True)
     dbfile = root / "projects.sqlite3"
     con = sqlite3.connect(dbfile)
     con.executescript("""
+        CREATE TABLE IF NOT EXISTS ai_config (
+          id INTEGER PRIMARY KEY CHECK(id=1), secret BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS projects (
           id TEXT PRIMARY KEY, revision INTEGER, data TEXT, exported INTEGER, stamp TEXT);
         CREATE TABLE IF NOT EXISTS probes (code TEXT PRIMARY KEY);
@@ -178,6 +183,63 @@ def create_app(storage=None):
             with g.db:
                 g.db.execute("INSERT OR IGNORE INTO probes VALUES (?)", (code,))
         return jsonify([row[0] for row in g.db.execute("SELECT code FROM probes ORDER BY code")])
+
+    def saved_secret():
+        row = g.db.execute("SELECT secret FROM ai_config WHERE id=1").fetchone()
+        return row[0] if row else None
+
+    def shared_key():
+        secret = saved_secret()
+        if not secret:
+            return os.getenv("DEEPSEEK_API_KEY", "").strip()
+        try:
+            import win32crypt
+            return win32crypt.CryptUnprotectData(secret, None, None, None, 1)[1].decode()
+        except Exception:
+            raise ValueError("无法解密共享 Key，请管理员在服务器本机重新保存") from None
+
+    def ai_status():
+        local = (request.remote_addr in ("127.0.0.1", "::1") and
+                 request.host.split(":")[0] in ("localhost", "127.0.0.1"))
+        return dict(local=local, saved=bool(saved_secret()),
+                    environment=bool(os.getenv("DEEPSEEK_API_KEY", "").strip()))
+
+    @app.route("/api/ai-settings", methods=["GET", "POST"])
+    def ai_settings():
+        status = ai_status()
+        if request.method == "GET":
+            return jsonify(status)
+        data = request.get_json()
+        code = data.get("code")
+        if not status["local"] or not isinstance(code, str) or not secrets.compare_digest(
+                code.encode(), app.config["AI_ADMIN_CODE"].encode()):
+            abort(403)
+        action = data["action"]
+        if action == "delete":
+            with g.db:
+                g.db.execute("DELETE FROM ai_config")
+            return jsonify(ai_status())
+        check(action in ("save", "test"), "不支持的设置操作")
+        key = data.get("key", "").strip()
+        if action == "test" and not key:
+            key = shared_key()
+        check(re.fullmatch(r"[!-~]{12,256}", key), "请填写有效的 DeepSeek API Key")
+        if action == "test":
+            lab_notes.test_key(key)
+        else:
+            try:
+                import win32crypt
+                secret = win32crypt.CryptProtectData(key.encode(), None, None, None, None, 1)
+            except Exception:
+                raise ValueError("无法加密保存，请在 Windows 安装 pywin32 或使用环境变量") from None
+            with g.db:
+                g.db.execute("INSERT OR REPLACE INTO ai_config VALUES (1,?)", (secret,))
+        return jsonify(ai_status())
+
+    @app.post("/api/lab-notes")
+    def parse_lab_notes():
+        cloud = request.json.get("cloud") is True
+        return jsonify(lab_notes.parse(request.json["text"], cloud, shared_key() if cloud else ""))
 
     @app.get("/api/projects")
     def listing():
@@ -351,4 +413,7 @@ def create_app(storage=None):
 
 
 if __name__ == "__main__":
-    create_app().run(host="127.0.0.1", port=5000)
+    server = create_app()
+    if not os.getenv("DATA2EXCEL_ADMIN_CODE"):
+        print("AI 设置管理码（仅供管理员）:", server.config["AI_ADMIN_CODE"])
+    server.run(host="127.0.0.1", port=5000)
