@@ -82,11 +82,16 @@ class WebTests(unittest.TestCase):
         endpoint = self.url + "/progress/" + token
         observer = self.client.application.test_client()
 
+        def read_progress(url):
+            # 模拟独立请求，避免嵌套调用覆盖导出请求的 g.db。
+            with observer.application.app_context():
+                return observer.get(url).json
+
         def fail(project, results, out, progress):
             progress(45, "已绘制 8/24 张图")
-            self.assertEqual(observer.get(endpoint).json,
+            self.assertEqual(read_progress(endpoint),
                              {"percent": 45, "label": "已绘制 8/24 张图"})
-            self.assertIsNone(observer.get(endpoint + "0").json)
+            self.assertIsNone(read_progress(endpoint + "0"))
             raise ValueError("导出失败")
 
         with patch("app.exporter.export", side_effect=fail):
