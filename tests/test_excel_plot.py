@@ -138,6 +138,8 @@ class NativeTests(unittest.TestCase):
         dop, weighted, vitals = plan[1][-3:]
         self.assertEqual(vitals[0]["style"]["line_weight"], 3)
         self.assertEqual(dop[0]["style"]["line_weight"], 1.5)
+        self.assertEqual([s[2] for s in dop[2]], ["#7030A0", "#7030A0"])
+        self.assertEqual(weighted[2][0][2], "#FF0000")
         self.assertEqual(weighted[0]["title"], "D35 1550 − k × 1050 vs. 血糖")
         self.assertEqual([(c["source"], c["bounds"]["left"], c["bounds"]["top"])
                           for c, *_ in (dop, weighted, vitals)],
@@ -196,7 +198,8 @@ class NativeTests(unittest.TestCase):
             for cfg, *_ in (first, second):
                 self.assertEqual((cfg["bounds"]["width"], cfg["bounds"]["height"]), (700, 400))
             self.assertEqual([s[0] for s in first[2]], ["75M24 TC1", "75M25 TC1"])
-            self.assertEqual(second[2], [("血糖", (["实验信息", 1, 0, 2, 0], ["实验信息", 1, 1, 2, 1]), None)])
+            self.assertEqual([s[2] for s in first[2]], ["#7030A0", "#7030A0"])
+            self.assertEqual(second[2], [("血糖", (["实验信息", 1, 0, 2, 0], ["实验信息", 1, 1, 2, 1]), "#FF0000")])
             self.assertEqual(jobs[2][2].keywords["timeline"][1]["血糖"], [5, 6])
 
     def test_sync_without_glucose(self):
@@ -224,6 +227,10 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(len(sheet.charts), 3)
                 self.assertIn("多普勒", sheet.charts[0].api[1].SeriesCollection(1).Formula)
                 self.assertEqual(sheet.charts[0].api[1].SeriesCollection(2).AxisGroup, 2)
+                dop = sheet.charts[0].api[1]
+                self.assertAlmostEqual(dop.SeriesCollection(1).Format.Line.Weight, 1.5)
+                self.assertAlmostEqual(dop.SeriesCollection(2).Format.Line.Weight, 3)
+                self.assertEqual(dop.SeriesCollection(2).Format.Line.ForeColor.RGB, 0xA03070)
                 self.assertEqual(sheet.charts[1].api[1].SeriesCollection().Count, 4)
                 col = sheet.range("A1").expand("right").value.index("Diff35 1550-1.5×1050")+1
                 self.assertTrue(sheet.range((3, col)).api.HasFormula)
@@ -255,6 +262,10 @@ class NativeTests(unittest.TestCase):
                         series = chart.api[1].SeriesCollection()
                         for i in range(1, series.Count + 1):
                             self.assertNotIn("[", series.Item(i).Formula)
+                            if series.Item(i).AxisGroup == 2:
+                                line = series.Item(i).Format.Line
+                                self.assertAlmostEqual(line.Weight, 3)
+                                self.assertEqual(line.ForeColor.RGB, 0x0000FF if series.Item(i).Name == "血糖" else 0xA03070)
                     self.assertIn("实验信息", sync.charts[1].api[1].SeriesCollection(3).Formula)
                     if expected == 2:
                         self.assertEqual(wb.app.selection.address, "$A$1:$D$1")  # merged group title
@@ -275,6 +286,8 @@ class NativeTests(unittest.TestCase):
                         for i in range(1, api.SeriesCollection().Count + 1):
                             series = api.SeriesCollection(i)
                             self.assertEqual(series.ChartType, 74)
+                            if series.AxisGroup == 2:
+                                self.assertAlmostEqual(series.Format.Line.Weight, 3)
                             refs.append(series.Formula)
                     if expected == 25:
                         for source in ["单环吸光度", "差分吸光度", "温度数据", "实验信息"]:

@@ -15,7 +15,6 @@ class ExcelStyle:
     LABEL_FONT_SIZE = 28    # 标签字体大小
 
     # 图表样式配置
-    LINE_WEIGHT = 1.5              # 线宽
     CHART_BORDER_COLOR = 14277081  # 图表边框颜色
     GRID_COLOR = 14277081          # 网格线颜色
     GRID_WEIGHT = 0.75             # 网格线粗细
@@ -111,7 +110,6 @@ class ExcelStyle:
         axis_font_size = float(style_cfg.get("axis_font_size", self.AXIS_FONT_SIZE))
         axis_title_font_size = float(style_cfg.get("axis_title_font_size", self.AXIS_TITLE_FONT_SIZE))
         legend_font_size = float(style_cfg.get("legend_font_size", self.LEGEND_FONT_SIZE - 1))
-        line_weight = float(style_cfg.get("line_weight", self.LINE_WEIGHT))
         axis_weight = float(style_cfg.get("axis_weight", self.AXIS_WEIGHT))
         grid_weight = float(style_cfg.get("grid_weight", self.GRID_WEIGHT))
         border_color = self._safe_hex_to_int(style_cfg.get("border_color"), self.CHART_BORDER_COLOR)
@@ -199,8 +197,3 @@ class ExcelStyle:
         if legend_cfg.get("show", True):
             chartApi.Legend.Format.TextFrame2.TextRange.Font.Size = legend_font_size
             chartApi.Legend.Format.TextFrame2.TextRange.Font.Bold = 1
-
-        # 统一设置线宽
-        series_count = chartApi.SeriesCollection().Count
-        for count in range(1, series_count + 1):
-            chartApi.FullSeriesCollection(count).Format.Line.Weight = line_weight

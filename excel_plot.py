@@ -10,6 +10,9 @@ from exporter import SHEETS
 from lab_notes import split_heights
 
 _EXCEL_LOCK = threading.Lock()
+SECONDARY_WEIGHT = 3.0
+GLUCOSE_RED = "#FF0000"
+DEEP_PURPLE = "#7030A0"
 
 
 def prepare(template):
@@ -146,12 +149,12 @@ def plan(template, data, project):
                 for name, ref in columns.items():
                     is_conc = source == "Doppler" and re.match(r"^\s*conc\d*(?:\W|_|$)", name, re.I)
                     target = secondary if is_conc or (label == "血压" and name == "收缩压") else primary
-                    target.append((name, ref, None))
+                    target.append((name, ref, DEEP_PURPLE if is_conc else None))
                 if columns:
                     x.extend(times)
             if source == "Doppler" and secondary and not primary:
                 # Keep a Conc-only recording visible when no primary channel has data.
-                primary, secondary = secondary, []
+                primary, secondary = [(name, ref, None) for name, ref, _ in secondary], []
             if primary:
                 title = "心率 (bpm) / 舒张压 (mmHg)" if source == "Vitals" else "多普勒"
                 if source == "Vitals":
@@ -174,12 +177,12 @@ def plan(template, data, project):
             cfg["title"] = cfg["title"].replace("相对扶手", "相对心脏")
             _, columns = data["measurements"].get("相对心脏高度", ([], {}))
             for name, ref in columns.items():
-                secondary.append((name, ref, alt.get("color")))
+                secondary.append((name, ref, DEEP_PURPLE))
                 alt["title"] = alt.get("title") or name
         elif alt["source"] == "core_temperature":
             stamps, columns = data["measurements"].get("腋下核心温度", ([], {}))
             if columns:
-                secondary.append(("腋下核心温度", columns["腋下核心温度"], alt.get("color")))
+                secondary.append(("腋下核心温度", columns["腋下核心温度"], DEEP_PURPLE))
                 x = x + stamps
         elif isinstance(value, list):
             for target in value:
@@ -189,11 +192,11 @@ def plan(template, data, project):
                 secondary.append((key, refs[key], alt.get("color")))
         elif alt["source"] == "glucose" or (alt.get("_legacy_temp") and int(value) > len(headers)):
             if data["glucose"] and project.get("settings", {}).get("ogtt", True):
-                secondary.append(("血糖", refs["血糖"], alt.get("color")))
+                secondary.append(("血糖", refs["血糖"], GLUCOSE_RED))
                 x = x + [t for t, _ in data["glucose"]]
         elif 3 <= int(value) <= len(headers):
             key = headers[int(value)-1]
-            secondary.append((key, refs[key], alt.get("color")))
+            secondary.append((key, refs[key], DEEP_PURPLE))
         overlays = []
         for item in cfg.get("extra_series", []):
             if item.get("enabled", True):
@@ -234,10 +237,10 @@ def sync_plan(sets, times, notes="", glucose=(), glucose_ref=None):
             y = col + 1 + index
             primary.append((name, (x, ["同步性分析", 2, y, end, y]), None))
             if not index:
-                secondary.append((name+" TC1", (x, ["同步性分析", 2, col+3, end, col+3]), None))
+                secondary.append((name+" TC1", (x, ["同步性分析", 2, col+3, end, col+3]), DEEP_PURPLE))
         timeline = times
         if index and glucose:
-            secondary.append(("血糖", glucose_ref, None))
+            secondary.append(("血糖", glucose_ref, GLUCOSE_RED))
             timeline = times + [t for t, _ in glucose]
         plots.append((cfg, primary, secondary, [], (min(timeline), max(timeline)), title))
     events, _ = _parse_notes(notes, [min(times), max(times)]) if times else ([], "")
@@ -276,7 +279,7 @@ def _add_series(api, wb, item, style, fmt, secondary=False):
     series.MarkerStyle = int(style["marker_style"])
     if int(style["marker_style"]) != -4142:
         series.MarkerSize = int(style["marker_size"])
-    series.Format.Line.Weight = float(style["line_weight"])
+    series.Format.Line.Weight = SECONDARY_WEIGHT if secondary else float(style["line_weight"])
     rgb = fmt._safe_hex_to_int(color)
     if rgb is not None:
         series.Format.Line.ForeColor.RGB = rgb
