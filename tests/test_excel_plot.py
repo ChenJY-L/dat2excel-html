@@ -25,6 +25,19 @@ def sample():
 
 
 class NativeTests(unittest.TestCase):
+    def test_embedded_sync_only_for_multiple_probes(self):
+        project, results = sample()
+        with _staging() as folder, patch("excel_plot.render") as render:
+            exporter.export(project, results, folder)
+            jobs = render.call_args.args[0]
+            plan, writer = render.call_args.kwargs["embedded_sync"]
+            self.assertIs(plan, jobs[-1][1])
+            self.assertTrue(writer.keywords["embedded"])
+            self.assertEqual(len(writer.keywords["blocks"]), 2)
+            project["groups"].pop()
+            exporter.export(project, results[:1], folder)
+            self.assertIsNone(render.call_args.kwargs["embedded_sync"])
+
     def test_shared_height_steps(self):
         project, results = sample()
         project["notes"] = "13:00: 7\n14:00: 8\n14:10 开始加热"
@@ -206,6 +219,7 @@ class NativeTests(unittest.TestCase):
         with _staging() as folder:
             name, = exporter.export(project, results[:1], folder)
             with inspect_book(folder / name) as wb:
+                self.assertNotIn("同步性分析", [s.name for s in wb.sheets])
                 sheet = wb.sheets["差分吸光度"]
                 self.assertEqual(len(sheet.charts), 3)
                 self.assertIn("多普勒", sheet.charts[0].api[1].SeriesCollection(1).Formula)
@@ -232,6 +246,16 @@ class NativeTests(unittest.TestCase):
                     sheet = wb.sheets.active
                     self.assertEqual(sheet.name, "差分吸光度" if expected == 25 else "同步性分析")
                     self.assertEqual(len(sheet.charts), expected)
+                    sync = wb.sheets["同步性分析"]
+                    self.assertEqual(len(sync.charts), 2)
+                    self.assertEqual(sync.range("F1").value, "75M25")
+                    for chart in sync.charts:
+                        self.assertAlmostEqual(chart.width, 700, delta=1)
+                        self.assertAlmostEqual(chart.height, 400, delta=1)
+                        series = chart.api[1].SeriesCollection()
+                        for i in range(1, series.Count + 1):
+                            self.assertNotIn("[", series.Item(i).Formula)
+                    self.assertIn("实验信息", sync.charts[1].api[1].SeriesCollection(3).Formula)
                     if expected == 2:
                         self.assertEqual(wb.app.selection.address, "$A$1:$D$1")  # merged group title
                         self.assertEqual(sheet.charts[0].api[1].SeriesCollection().Count, 4)

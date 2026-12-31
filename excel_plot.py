@@ -403,11 +403,18 @@ def _annotate(sheet, fmt, annotations, title, notes):
         box.Placement = 3
 
 
-def render(jobs, progress=None):
+def render(jobs, progress=None, embedded_sync=None):
     report = progress or (lambda percent, label: None)
     # Each workbook has a table-writing and a saving phase, plus its actual
     # number of JSON charts. Reserve the final few percent for persistence.
-    total = sum(6 + len(job[1][1]) for job in jobs)
+    workbooks = []
+    for path, plan, writer in jobs:
+        # Draw the main sheet last so the workbook opens on the probe charts.
+        sheets = [(plan, writer)]
+        if embedded_sync and plan[0] == SHEETS[4]:
+            sheets.insert(0, embedded_sync)
+        workbooks.append((path, sheets))
+    total = sum(6 + sum(len(plan[1]) for plan, _ in sheets) for _, sheets in workbooks)
     completed = 0
     stage = "启动桌面 Excel"
     try:
@@ -415,7 +422,8 @@ def render(jobs, progress=None):
         with _excel() as app:
             from excel_style import ExcelStyle
             fmt = ExcelStyle()
-            for index, (path, (target, plots, presets, annotations, notes, events), write_tables) in enumerate(jobs, 1):
+            for index, (path, sheets) in enumerate(workbooks, 1):
+                target = sheets[-1][0][0]
                 kind = "同步性分析" if target == "同步性分析" else f"测头 {index}"
                 prefix = f"工作簿 {index}/{len(jobs)} · {kind} · "
 
@@ -429,39 +437,41 @@ def render(jobs, progress=None):
                     stage = "写入数据表和公式"
                     while len(wb.sheets) > 1:
                         wb.sheets[-1].delete()
-                    write_tables(wb)
+                    for _, write_tables in reversed(sheets):
+                        write_tables(wb)
                     app.calculate()
                     fmt.set_office_theme_colors(wb)
-                    sheet = wb.sheets[target]
-                    sheet.activate()
-                    # Excel infers chart series from the active cell's current
-                    # region. Start outside the table, not in its A1 header.
-                    sheet.range((1, sheet.used_range.last_cell.column + 2)).select()
                     completed += 4
-                    update(f"已绘制 0/{len(plots)} 张图")
-                    for i, plot in enumerate(plots, 1):
-                        stage = f"{target} 第 {i} 张图（{plot[0]['source']}）"
-                        _draw(wb, sheet, fmt, presets, plot, events)
-                        completed += 1
-                        update(f"已绘制 {i}/{len(plots)} 张图")
-                    stage = "写入图表标注"
-                    _annotate(sheet, fmt, annotations, path.stem, notes)
-                    if len(sheet.charts) != len(plots):
-                        raise ValueError("Excel 生成的图表数量不符")
+                    for (target, plots, presets, annotations, notes, events), _ in sheets:
+                        sheet = wb.sheets[target]
+                        sheet.activate()
+                        # Excel infers chart series from the active cell's current
+                        # region. Start outside the table, not in its A1 header.
+                        sheet.range((1, sheet.used_range.last_cell.column + 2)).select()
+                        update(f"{target} 已绘制 0/{len(plots)} 张图")
+                        for i, plot in enumerate(plots, 1):
+                            stage = f"{target} 第 {i} 张图（{plot[0]['source']}）"
+                            _draw(wb, sheet, fmt, presets, plot, events)
+                            completed += 1
+                            update(f"{target} 已绘制 {i}/{len(plots)} 张图")
+                        stage = "写入图表标注"
+                        _annotate(sheet, fmt, annotations, path.stem, notes)
+                        if len(sheet.charts) != len(plots):
+                            raise ValueError("Excel 生成的图表数量不符")
+                        window = wb.api.Windows(1)
+                        window.Zoom = 55
+                        if target == SHEETS[4]:
+                            bounds = [plot[0]["bounds"] for plot in plots] + [a["bounds"] for a in annotations]
+                            cell = sheet.range((1 + int(min(b["top"] for b in bounds)//15),
+                                                1 + int(min(b["left"] for b in bounds)//90)))
+                            cell.select()
+                            window.ScrollRow = cell.row
+                            window.ScrollColumn = cell.column
+                        else:
+                            sheet.range("A1").select()
+                            window.ScrollColumn = 1
                     stage = "保存工作簿"
                     update("保存工作簿")
-                    window = wb.api.Windows(1)
-                    window.Zoom = 55
-                    if target == SHEETS[4]:
-                        bounds = [plot[0]["bounds"] for plot in plots] + [a["bounds"] for a in annotations]
-                        cell = sheet.range((1 + int(min(b["top"] for b in bounds)//15),
-                                            1 + int(min(b["left"] for b in bounds)//90)))
-                        cell.select()
-                        window.ScrollRow = cell.row
-                        window.ScrollColumn = cell.column
-                    else:
-                        sheet.range("A1").select()
-                        window.ScrollColumn = 1
                     wb.save(str(path.resolve()))
                     completed += 2
                     update("已保存")

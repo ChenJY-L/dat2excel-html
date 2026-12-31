@@ -300,9 +300,12 @@ def _one(project, group, result, template, timeline=None):
                          rows=rows, timeline=timeline, segments=result.get("segments", []), spikes=spikes)
 
 
-def _write_sync(book, blocks, timeline, rows):
-    sheet = book.sheets[0]
-    sheet.name = "同步性分析"
+def _write_sync(book, blocks, timeline, rows, *, embedded=False):
+    if embedded:
+        sheet = _sheet(book, "同步性分析")
+    else:
+        sheet = book.sheets[0]
+        sheet.name = "同步性分析"
     for col, legend, times, data in blocks:
         title = sheet.range((1, col)).resize(1, 4)
         title.merge()
@@ -315,7 +318,8 @@ def _write_sync(book, blocks, timeline, rows):
         sheet.range((2, col+1)).resize(1, 3).column_width = 21
         _write_columns(sheet, 3, col, times, data)
     _freeze(sheet, 2)
-    _write_info(book, timeline, rows)
+    if not embedded:
+        _write_info(book, timeline, rows)
 
 
 def _sync(groups, results, timeline, rows):
@@ -366,13 +370,16 @@ def export(project, results, folder, progress=None):
         data, writer = _one(project, group, result, template, timeline)
         jobs.append((folder / name, excel_plot.plan(template, data, project), writer))
         names.append(name)
+    embedded_sync = None
     if len(groups) > 1:
         name = "同步性分析.xlsx"
         # Glucose readings are shared across probes, not sampled on probe timelines.
         glucose = data["glucose"] if project.get("settings", {}).get("ogtt", True) else []
         sets, times, writer = _sync(groups, results, timeline, _info_rows(project, groups, results))
-        jobs.append((folder / name, excel_plot.sync_plan(sets, times, project.get("notes") or "", glucose,
-                                                        data["glucose_refs"].get("血糖")), writer))
+        plan = excel_plot.sync_plan(sets, times, project.get("notes") or "", glucose,
+                                    data["glucose_refs"].get("血糖"))
+        jobs.append((folder / name, plan, writer))
+        embedded_sync = (plan, partial(writer, embedded=True))
         names.append(name)
-    excel_plot.render(jobs, progress=progress)
+    excel_plot.render(jobs, progress=progress, embedded_sync=embedded_sync)
     return names
