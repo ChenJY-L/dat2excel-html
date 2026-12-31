@@ -32,14 +32,15 @@ def prepare(template):
         # Legacy templates required both switches for visible activity text.
         chart["show_exp_labels"] = chart["info"] and chart["show_exp_labels"]
         source = chart["source"]
-        if source not in ("WeightedDiff", "Doppler", "Vitals"):
+        if source not in config.WEIGHTED_WAVES and source not in ("Doppler", "Vitals"):
             continue
         if template.get("template_type") != "dual_probe":
             raise ValueError("特殊图表仅支持双测头模板")
-        if source == "WeightedDiff":
+        if source in config.WEIGHTED_WAVES:
+            wave = config.WEIGHTED_WAVES[source]
             pair = chart.setdefault("pair", "35")
-            if re.fullmatch(r"(?:D\d{2} )?1550 − k × 1050 vs\. 血糖", chart["title"]):
-                chart["title"] = f"D{pair} 1550 − k × 1050 vs. 血糖"
+            if re.fullmatch(r"(?:D\d{2} )?(?:1550|1609) − k × 1050 vs\. 血糖", chart["title"]):
+                chart["title"] = f"D{pair} {wave} − k × 1050 vs. 血糖"
             if pair not in [f"{i}{j}" for i in range(1, 5) for j in range(i+1, 6)]:
                 raise ValueError("请选择有效的差分环对")
             ks = chart.setdefault("coefficients", [1, 1.5, 2])
@@ -47,7 +48,7 @@ def prepare(template):
                     or any(type(k) not in (int, float) or not -1e12 <= k <= 1e12 for k in ks)
                     or len(set(ks)) != len(ks)):
                 raise ValueError("k 需要 1–32 个不重复的有限数字，绝对值不超过 10¹²")
-            chart["weighted_keys"] = [f"Diff{pair} 1550-{k}×1050" for k in ks]
+            chart["weighted_keys"] = [f"Diff{pair} {wave}-{k}×1050" for k in ks]
     return template
 
 
@@ -164,7 +165,7 @@ def plan(template, data, project):
             continue
         if source.isdigit() and 3 <= int(source) <= len(headers):
             source = headers[int(source)-1]
-        keys = cfg["weighted_keys"] if source == "WeightedDiff" else _keys(source, refs)
+        keys = cfg["weighted_keys"] if source in config.WEIGHTED_WAVES else _keys(source, refs)
         if not keys:
             raise ValueError(f"绘图模板没有可用系列：{source}")
         primary = [(k, refs[k], None) for k in keys]
@@ -204,7 +205,7 @@ def plan(template, data, project):
                 if key not in refs:
                     raise ValueError(f"无法添加额外系列：{key}")
                 overlays.append((key, refs[key], item.get("color")))
-        difference = source.startswith("Diff") or source == "WeightedDiff"
+        difference = source.startswith("Diff") or source in config.WEIGHTED_WAVES
         title = source if source in temps else ("ΔAd" if difference else "ΔA")
         plots.append((cfg, primary, secondary, overlays, (min(x), max(x)), title))
     events, remarks = _parse_notes(project.get("notes") or "", data["times"])

@@ -135,20 +135,23 @@ class NativeTests(unittest.TestCase):
         with _staging() as folder, patch("excel_plot.render") as render:
             exporter.export(project, results, folder)
             _, plan, writer = render.call_args.args[0][0]
-        dop, weighted, vitals = plan[1][-3:]
+        new, weighted, dop, vitals = plan[1][-4:]
         self.assertEqual(vitals[0]["style"]["line_weight"], 3)
         self.assertEqual(dop[0]["style"]["line_weight"], 1.5)
         self.assertEqual([s[2] for s in dop[2]], ["#7030A0", "#7030A0"])
         self.assertEqual(weighted[2][0][2], "#FF0000")
         self.assertEqual(weighted[0]["title"], "D35 1550 − k × 1050 vs. 血糖")
         self.assertEqual([(c["source"], c["bounds"]["left"], c["bounds"]["top"])
-                          for c, *_ in (dop, weighted, vitals)],
-                         [("Doppler", 400, 1600), ("WeightedDiff", 1100, 1600),
-                          ("Vitals", 1800, 1600)])
+                          for c, *_ in (new, weighted, dop, vitals)],
+                         [("WeightedDiff1609", 400, 1600), ("WeightedDiff", 1100, 1600),
+                          ("Doppler", 1800, 1600), ("Vitals", 2500, 1600)])
         self.assertEqual([s[0] for s in dop[1]], ["Flux1_LPF插值", "Speed_LPF插值"])
         self.assertEqual([s[0] for s in dop[2]], ["Conc_LPF插值", "Conc_原始插值"])
         self.assertEqual([s[0] for s in weighted[1]],
                          ["Diff35 1550-1×1050", "Diff35 1550-1.5×1050", "Diff35 1550-2×1050"])
+        self.assertEqual([s[0] for s in new[1]], [f"Diff35 1609-{k}×1050" for k in (1, 1.5, 2)])
+        self.assertEqual(new[2], weighted[2])
+        self.assertEqual(writer.keywords["formulas"][new[1][1][0]], ("Diff35 1609", "Diff35 1050", None, 1.5))
         values = writer.keywords["tables"]["差分吸光度"][1][weighted[1][1][0]]
         self.assertAlmostEqual(values[1], -.02)
         self.assertIsNone(values[2])
@@ -177,7 +180,7 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(grid[1800, 1200], ("Diff35 1550-1050", ["血糖"]))
                 self.assertEqual(grid[2500, 800], ("1219", ["TC1实际输出功率"]))
                 box = next(item for item in plan[3] if item["kind"] == "remark")
-                self.assertEqual(chart_config.get_bounds(box), (2500, 1600, 700, 400))
+                self.assertEqual(chart_config.get_bounds(box), (3200, 1600, 700, 400))
                 self.assertEqual(plan[4], "TDC：10:01 0\n体感温度：偏热\n特殊情况：换姿势\n测试")
 
     def test_plan(self):
@@ -187,7 +190,7 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(len(jobs), 3)
             target, plans = jobs[0][1][:2]
             self.assertEqual(target, "差分吸光度")
-            self.assertEqual(len(plans), 25)
+            self.assertEqual(len(plans), 26)
             self.assertEqual(len(plans[0][1]), 6)
             self.assertEqual(plans[0][2], [])  # 没有高度记录时不绘制副轴
             self.assertEqual(plans[1][2][0][1][1], ["温度数据", 1, 2, 3, 2])
@@ -214,7 +217,8 @@ class NativeTests(unittest.TestCase):
         project, results = sample()
         project["groups"] = project["groups"][:1]
         cfg = json.loads(exporter.DEFAULT_TEMPLATE.read_text("utf-8-sig"))
-        cfg["charts"] = cfg["charts"][-3:]
+        cfg["charts"] = cfg["charts"][-4:]
+        results[0]["series"]["Diff35 1609"] = [0, .04, -.01]
         project.update(template=cfg, heartRate=[{"time": "10:00:05", "value": 70}],
                        bloodPressure=[{"time": "10:00:00", "sbp": 120, "dbp": 80},
                                       {"time": "10:00:17", "sbp": 125, "dbp": 82}])
@@ -224,10 +228,10 @@ class NativeTests(unittest.TestCase):
             with inspect_book(folder / name) as wb:
                 self.assertNotIn("同步性分析", [s.name for s in wb.sheets])
                 sheet = wb.sheets["差分吸光度"]
-                self.assertEqual(len(sheet.charts), 3)
-                self.assertIn("多普勒", sheet.charts[0].api[1].SeriesCollection(1).Formula)
-                self.assertEqual(sheet.charts[0].api[1].SeriesCollection(2).AxisGroup, 2)
-                dop = sheet.charts[0].api[1]
+                self.assertEqual(len(sheet.charts), 4)
+                self.assertIn("多普勒", sheet.charts[2].api[1].SeriesCollection(1).Formula)
+                self.assertEqual(sheet.charts[2].api[1].SeriesCollection(2).AxisGroup, 2)
+                dop = sheet.charts[2].api[1]
                 self.assertAlmostEqual(dop.SeriesCollection(1).Format.Line.Weight, 1.5)
                 self.assertAlmostEqual(dop.SeriesCollection(2).Format.Line.Weight, 3)
                 self.assertEqual(dop.SeriesCollection(2).Format.Line.ForeColor.RGB, 0xA03070)
@@ -235,7 +239,11 @@ class NativeTests(unittest.TestCase):
                 col = sheet.range("A1").expand("right").value.index("Diff35 1550-1.5×1050")+1
                 self.assertTrue(sheet.range((3, col)).api.HasFormula)
                 self.assertAlmostEqual(sheet.range((3, col)).value, -.005)
-                chart = sheet.charts[2].api[1]
+                col = sheet.range("A1").expand("right").value.index("Diff35 1609-1.5×1050")+1
+                self.assertTrue(sheet.range((3, col)).api.HasFormula)
+                self.assertAlmostEqual(sheet.range((3, col)).value, .025)
+                self.assertEqual(sheet.charts[0].api[1].SeriesCollection(2).Name, "Diff35 1609-1.5×1050")
+                chart = sheet.charts[3].api[1]
                 for i in range(1, 4):
                     self.assertAlmostEqual(chart.SeriesCollection(i).Format.Line.Weight, 3)
                 self.assertEqual({chart.SeriesCollection(i).Name: chart.SeriesCollection(i).AxisGroup
@@ -248,10 +256,10 @@ class NativeTests(unittest.TestCase):
         project["coreTemperature"] = [dict(time="10:00", value=36.5), dict(time="10:01", value=36.6)]
         with _staging() as folder:
             names = exporter.export(project, results, folder)
-            for name, expected in zip(names, [25, 25, 2]):
+            for name, expected in zip(names, [26, 26, 2]):
                 with inspect_book(folder / name) as wb:
                     sheet = wb.sheets.active
-                    self.assertEqual(sheet.name, "差分吸光度" if expected == 25 else "同步性分析")
+                    self.assertEqual(sheet.name, "差分吸光度" if expected == 26 else "同步性分析")
                     self.assertEqual(len(sheet.charts), expected)
                     sync = wb.sheets["同步性分析"]
                     self.assertEqual(len(sync.charts), 2)
@@ -289,7 +297,7 @@ class NativeTests(unittest.TestCase):
                             if series.AxisGroup == 2:
                                 self.assertAlmostEqual(series.Format.Line.Weight, 3)
                             refs.append(series.Formula)
-                    if expected == 25:
+                    if expected == 26:
                         for source in ["单环吸光度", "差分吸光度", "温度数据", "实验信息"]:
                             self.assertTrue(any(source in formula for formula in refs))
                         headers = sheet.range("A1").expand("right").value

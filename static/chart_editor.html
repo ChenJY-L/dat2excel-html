@@ -1442,8 +1442,10 @@
 
     /* ---------- Render ---------- */
 
+    const isWeighted = source => ["WeightedDiff", "WeightedDiff1609"].includes(source);
     const dualSources = [
       {value:"Doppler", label:"多普勒"},
+      {value:"WeightedDiff1609", label:"1609 − k × 1050"},
       {value:"WeightedDiff", label:"1550 − k × 1050"},
       {value:"Vitals", label:"血压与心率"}
     ];
@@ -1598,7 +1600,7 @@
       if (chart) {
         const dual = state.config.template_type === "dual_probe" && state.collection === "charts";
         setSelectOptions(el.sourceInput, dual ? CHART_SOURCE_OPTIONS.concat(dualSources) : CHART_SOURCE_OPTIONS);
-        document.getElementById("weightedFields").hidden = chart.source !== "WeightedDiff";
+        document.getElementById("weightedFields").hidden = !isWeighted(chart.source);
         pairInput.value = chart.pair || "35";
         kInput.value = (chart.coefficients ?? [1,1.5,2]).join(", ");
         const hints = {Vitals:"主轴：心率、舒张压；副轴：收缩压。按各自记录时间绘制。",
@@ -1771,7 +1773,7 @@
     function secondaryAxisLabel(chart) {
       if (chart.source === "Vitals") return "主轴：心率、舒张压 / 副轴：收缩压";
       if (chart.source === "Doppler") return "多普勒 · 无数据跳过";
-      if (chart.source === "WeightedDiff") return "D" + (chart.pair || "35") + " · k = " + (chart.coefficients || [1,1.5,2]).join(", ") + (chart.secondary_axis?.enabled && chart.secondary_axis.source === "glucose" ? " / Y2: 血糖" : "");
+      if (isWeighted(chart.source)) return "D" + (chart.pair || "35") + " · k = " + (chart.coefficients || [1,1.5,2]).join(", ") + (chart.secondary_axis?.enabled && chart.secondary_axis.source === "glucose" ? " / Y2: 血糖" : "");
       const axis = secondaryAxisForDisplay(chart);
       if (!axis.enabled || axis.source === "none") return "";
 

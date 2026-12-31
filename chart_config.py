@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 
+WEIGHTED_WAVES = {"WeightedDiff": "1550", "WeightedDiff1609": "1609"}
 BOUNDS_KEYS = ("left", "top", "width", "height")
 DEFAULT_EXP_LABEL_SOURCES = ("Diff45", "Diff1050", "Diff1550")
 

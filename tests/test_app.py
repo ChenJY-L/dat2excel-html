@@ -39,12 +39,13 @@ class WebTests(unittest.TestCase):
     def test_chart_template(self):
         url = "/api/chart-template"
         cfg = self.client.get(url).get_json()
-        chart = cfg["charts"][-2]
-        chart.update(pair="45", coefficients=[.5, 2])
-        self.assertEqual(self.client.post(url, headers=HEADERS, json=cfg).status_code, 200)
-        chart["coefficients"] = [1, 1]
-        self.assertEqual(self.client.post(url, headers=HEADERS, json=cfg).status_code, 400)
-        chart["coefficients"] = [1]
+        for source in ("WeightedDiff", "WeightedDiff1609"):
+            chart = next(c for c in cfg["charts"] if c["source"] == source)
+            chart.update(pair="45", coefficients=[.5, 2])
+            self.assertEqual(self.client.post(url, headers=HEADERS, json=cfg).status_code, 200)
+            chart["coefficients"] = [1, 1]
+            self.assertEqual(self.client.post(url, headers=HEADERS, json=cfg).status_code, 400)
+            chart["coefficients"] = [1]
         del cfg["template_type"]
         self.assertEqual(self.client.post(url, headers=HEADERS, json=cfg).status_code, 400)
 

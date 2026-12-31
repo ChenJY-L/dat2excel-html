@@ -36,7 +36,7 @@
       "mode": "default",
       "text": "",
       "bounds": {
-        "left": 2500,
+        "left": 3200,
         "top": 1600,
         "width": 700,
         "height": 400
@@ -457,14 +457,24 @@
       }
     },
     {
-      "source": "Doppler",
-      "title": "多普勒",
+      "source": "WeightedDiff1609",
+      "title": "D35 1609 − k × 1050 vs. 血糖",
       "info": false,
       "bounds": {
         "left": 400,
         "top": 1600,
         "width": 700,
         "height": 400
+      },
+      "pair": "35",
+      "coefficients": [
+        1,
+        1.5,
+        2
+      ],
+      "secondary_axis": {
+        "enabled": true,
+        "source": "glucose"
       }
     },
     {
@@ -489,12 +499,23 @@
       }
     },
     {
+      "source": "Doppler",
+      "title": "多普勒",
+      "info": false,
+      "bounds": {
+        "left": 1800,
+        "top": 1600,
+        "width": 700,
+        "height": 400
+      }
+    },
+    {
       "source": "Vitals",
       "title": "血压与心率",
       "style": {"line_weight": 3},
       "info": false,
       "bounds": {
-        "left": 1800,
+        "left": 2500,
         "top": 1600,
         "width": 700,
         "height": 400

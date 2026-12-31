@@ -4,6 +4,7 @@ import re
 from functools import partial
 from pathlib import Path
 
+from chart_config import WEIGHTED_WAVES
 from measurements import RECORDS
 from lab_notes import split_heights
 
@@ -220,11 +221,12 @@ def _one(project, group, result, template, timeline=None):
     temp = result.get("temperature") or {"TC1实际温度": series.get("TC1", [None]*len(times))}
     formulas = {}
     for cfg in template["charts"]:
-        if cfg["source"] == "WeightedDiff":
+        if cfg["source"] in WEIGHTED_WAVES:
+            wave = WEIGHTED_WAVES[cfg["source"]]
             prefix = "Diff" + cfg["pair"]
-            a, b = prefix + " 1550", prefix + " 1050"
+            a, b = prefix + " " + wave, prefix + " 1050"
             if a not in series or b not in series:
-                raise ValueError(f"{prefix} 缺少 1550 或 1050 数据")
+                raise ValueError(f"{prefix} 缺少 {wave} 或 1050 数据")
             for name, k in zip(cfg["weighted_keys"], cfg["coefficients"]):
                 series[name] = [x-k*y if x is not None and y is not None else None
                                 for x, y in zip(series[a], series[b])]
