@@ -1,7 +1,9 @@
 *{box-sizing:border-box}
-#aiDialog{width:min(420px,94vw);border:1px solid var(--line);border-radius:14px;padding:22px;color:inherit;box-shadow:0 18px 60px #112b3926}
-#aiDialog::backdrop{background:#142f4066}
-#aiDialog p,#aiDialog label{margin:10px 0}
+#aiDialog,#draftReminder{width:min(420px,94vw);border:1px solid var(--line);border-radius:14px;padding:22px;color:inherit;box-shadow:0 18px 60px #32191c26}
+#aiDialog::backdrop,#draftReminder::backdrop{background:#301f2266}
+#aiDialog p,#aiDialog label,#draftReminder p{margin:10px 0}
+#labDraft h3{color:var(--accent);font-size:15px}
+#labDraft{scroll-margin-top:84px}
 #aiSource,#aiMessage{color:var(--accent)}
 #aiDelete,#aiMessage.failed{color:#ac3535}
 [hidden]{display:none!important}

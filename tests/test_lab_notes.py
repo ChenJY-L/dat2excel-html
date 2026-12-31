@@ -12,6 +12,31 @@ import lab_notes
 
 
 class LabNotesTests(unittest.TestCase):
+    @patch.dict("os.environ", DEEPSEEK_API_KEY="fake")
+    @patch("lab_notes.urlopen")
+    def test_image_draft_and_revision(self, send):
+        folder = Path(__file__).parent / ('fixture-' + uuid.uuid4().hex)
+        self.addCleanup(shutil.rmtree, folder)
+        client = app.create_app(folder).test_client()
+        image = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+                 "AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        def post(**body):
+            return client.post("/api/lab-notes", headers={"X-Data2Excel":"1"}, json=body)
+        for bad in ["https://example.org/photo", "data:image/png;base64,AAAA", image+"!"]:
+            self.assertEqual(post(cloud=True, image=bad).status_code, 400)
+        self.assertEqual(post(cloud=False, text="09:30 心率72", image=image).status_code, 400)
+        send.assert_not_called()
+        rows = [["09:30","心率","72"]]
+        for extra in [{}, {"text":"记录","rows":rows,"instruction":"保留心率"}]:
+            response = dict(choices=[dict(message=dict(content=json.dumps(dict(rows=rows))))])
+            send.return_value = io.BytesIO(json.dumps(response).encode())
+            self.assertEqual(post(cloud=True, image=image, **extra).json["rows"], rows)
+            messages = json.loads(send.call_args.args[0].data)["messages"]
+            self.assertEqual(messages[1]["content"][1], {"type":"image_url","image_url":{"url":image}})
+            if extra:
+                self.assertIn("记录", messages[1]["content"][0]["text"])
+                self.assertEqual(messages[-1]["content"], extra["instruction"])
+
     @patch("lab_notes.urlopen")
     def test_section_log(self, send):
         source = """TDC
@@ -27,9 +52,8 @@ class LabNotesTests(unittest.TestCase):
 血糖
 09:32 6.1
 10:01 6.2"""
-        result = lab_notes.parse(source, True)
+        result = lab_notes.parse(source)
         send.assert_not_called()
-        self.assertEqual(result, lab_notes.parse(source))
         records = result["records"]
         self.assertEqual(records["tdcRecords"], [dict(time="08:05", value=31.3)])
         self.assertEqual(records["bloodPressure"][1], dict(time="09:30", sbp=121, dbp=81))
@@ -67,10 +91,10 @@ class LabNotesTests(unittest.TestCase):
         send.return_value = io.BytesIO(b'{"data":[{}]}')
         self.assertEqual(client.post(path, headers=headers, json=data).status_code, 200)
         self.assertEqual(send.call_args.args[0].get_header("Authorization"), "Bearer " + key)
-        send.return_value = io.BytesIO(json.dumps({"choices":[{"message":{"content":'{"lines":["HR 72"]}'}}]}).encode())
+        send.return_value = io.BytesIO(json.dumps({"choices":[{"message":{"content":'{"rows":[["","备注","HR 72"]]}'}}]}).encode())
         result = client.post("/api/lab-notes", headers=headers, environ_overrides=remote,
                              json={"cloud": True, "text": "HR 72"})
-        self.assertEqual(result.json["notes"], ["心率：72 bpm"])
+        self.assertEqual(result.json["rows"], [["","备注","HR 72"]])
         self.assertEqual(send.call_args.args[0].get_header("Authorization"), "Bearer " + key)
         result = client.post(path, headers=headers, json=dict(data, action="delete"))
         self.assertFalse(result.json["saved"])
@@ -111,12 +135,18 @@ class LabNotesTests(unittest.TestCase):
 
         self.assertEqual(post(False).json["notes"], ["脉搏72"])
         send.assert_not_called()
-        for n in [72, 73]:
-            content = json.dumps(dict(lines=[f"心率：{n}"]))
+        source = "血压：\n09:30 120 80 72"
+        body = dict(text=source, cloud=True)
+        for time, n in [("09:30",72), ("09:35",73), ("09:35",74)]:
+            rows = [[time,"心率",str(n)]]
+            content = json.dumps(dict(rows=rows))
             response = dict(choices=[dict(message=dict(content=content))])
             send.return_value = io.BytesIO(json.dumps(response).encode())
-            result = post(True)
-            if n == 72:
-                self.assertEqual(result.json["notes"], ["心率：72 bpm"])
-            else:
-                self.assertEqual(result.status_code, 400)
+            result = client.post("/api/lab-notes", headers={"X-Data2Excel":"1"}, json=body)
+            self.assertEqual(result.json["rows"], rows)
+            messages = json.loads(send.call_args.args[0].data)["messages"]
+            self.assertIn(source, messages[1]["content"])
+            if "rows" in body:
+                self.assertEqual(json.loads(messages[2]["content"])["rows"], body["rows"])
+                self.assertEqual(messages[3]["content"], body["instruction"])
+            body.update(rows=rows, instruction=f"改为09:35 心率{n+1}")

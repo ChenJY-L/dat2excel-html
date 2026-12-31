@@ -18,6 +18,14 @@
  <progress id="exportBar" aria-label="导出进度" max="100" value="0"></progress>
 </div></header>
 <div id="error" role="alert" hidden></div>
+<dialog id="draftReminder" aria-labelledby="draftTitle">
+ <form method="dialog">
+  <h2 id="draftTitle">AI 草稿尚未填入表格</h2>
+  <p id="draftWarning"></p>
+  <div class="row"><button class="primary" value="review" autofocus>返回核对并填入</button>
+  <button value="skip" id="skipDraft"></button></div>
+ </form>
+</dialog>
 <dialog id="aiDialog" aria-labelledby="aiTitle">
  <div class="row"><h2 class="grow" id="aiTitle">AI 设置</h2><button id="aiClose" aria-label="关闭">×</button></div>
  <p>DeepSeek Flash · 实验室共享</p>

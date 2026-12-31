@@ -156,6 +156,7 @@ async function files(key,list){
 async function home(){
  await flush();previewToken++;
  const docs=await call(api);
+ lab={cloud:true};
  projectList=docs;
  p=doc=null;preview=[];msg('');status('');$('actions').innerHTML=button('＋ 新建实验','new','primary');$('crumb').textContent='实验室';
  $('view').innerHTML=`<section class="center"><div class="row"><h1>实验项目</h1><span class="badge">${docs.length} 项</span><span class="grow"></span><input type="search" id="search" placeholder="搜索实验名称、受试者、测头编号或日期"></div>
@@ -171,18 +172,109 @@ async function home(){
 async function openDoc(id){
  probeOptions(await call('/api/probes'));
  doc=id?await call(api+'/'+id):await call(api,'POST');p=doc.data;
- lab={};pair='35';zoom=null;noteKey='';
+ lab={cloud:true};pair='35';zoom=null;noteKey='';
  step=p.ready?2:id&&p.groups.length?1:0;active=0;preview=[];linked=true;raw=false;limits=['',''];
  msg('');status('已保存');render();if(step===2)await refresh();
 }
 const groupName=i=>p.groups[i].legend||p.groups[i].probe||'测头 '+(i+1);
-let lab={};
+let lab={cloud:true};
+function imageControls(){
+ if(!lab.cloud)return '';
+ return `<div class="row">
+ <label class="upload">${lab.image?'替换':'添加'}图片<input hidden id="labFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+ ${lab.image?`<img src="${esc(lab.image)}" alt="实验记录预览" style="max-width:100%;max-height:160px">${button('移除图片','removeImage')}`:'<small>也可在记录框粘贴截图 · 单张 JPG / PNG / WebP ≤ 8 MB</small>'}
+ </div>`;
+}
+function setLabImage(file){
+ if(file&&(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8*1024*1024)){
+  msg('请选择不超过 8 MB 的 JPG、PNG 或 WebP 图片');return;
+ }
+ const state=lab,reader=new FileReader();
+ state.reader=reader;
+ const finish=image=>{
+  if(state!==lab||state.reader!==reader)return;
+  state.reader=null;
+  if(image===null)return msg('无法读取图片，请重试');
+  state.image=image;
+  clearDraft();
+  if($('labImage'))$('labImage').innerHTML=imageControls();
+ };
+ if(!file)return finish('');
+ reader.onload=()=>finish(reader.result);
+ reader.onerror=()=>finish(null);
+ reader.readAsDataURL(file);
+}
+async function allowDraftSkip(action){
+ if(lab.reader||lab.request)throw Error('正在读取或识别实验记录，请稍候');
+ if(!lab.rows?.length)return true;
+ const dialog=$('draftReminder');
+ $('draftWarning').textContent=action==='home'?'返回首页会丢失草稿。':'继续操作不会将草稿中的记录写入实验数据。';
+ $('skipDraft').textContent={next:'暂不填入，继续下一步',export:'不填入，直接导出',home:'放弃草稿并返回首页'}[action];
+ dialog.returnValue='';
+ await new Promise(resolve=>{dialog.onclose=resolve;dialog.showModal()});
+ if(dialog.returnValue==='skip')return true;
+ $('work')?.classList.remove('closed');
+ const draft=$('labDraft'),panel=draft.closest('details');
+ if(panel)panel.open=true;
+ draft.scrollIntoView({block:'start'});
+ return false;
+}
 function labForm(){
  return `<label>实验记录<textarea id="labText" rows="4" maxlength="4000" placeholder="血压：120/80、125/82&#10;左前臂TDC：32、33、34&#10;09:30 血糖：5.6">${esc(lab.text)}</textarea></label>
- <div class="row">${button('识别并填入','recognize','primary')}${check('labCloud','使用 DeepSeek',lab.cloud)}</div>
- <small>默认本地识别，每行一项。勾选后将原文发送至 DeepSeek，请先脱敏。原文仅暂存于当前页面。</small>
+ <div class="row">${button(lab.cloud?'生成表格':'识别并填入','recognize','primary')}${check('labCloud','使用 DeepSeek',lab.cloud)}</div>
+ <div id="labImage">${imageControls()}</div>
+ <small>生成或修改表格时会向 DeepSeek 发送原文、图片、当前草稿和修改要求，请先脱敏。取消勾选仅本地识别文字。修改图文或切换模式会清除草稿。</small>
+ <div id="labDraft">${draftView()}</div>
  <div id="labStatus" role="status"></div>
  ${step===0?'<div id="labReview">'+labReview()+'</div>':''}`;
+}
+function draftView(){
+ if(!lab.rows)return '';
+ const rows=lab.rows.map((row,i)=>`<tr><th>${i+1}</th>${row.map(v=>`<td style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(v)}</td>`).join('')}</tr>`);
+ return `<h3 role="status">AI 草稿 · ${rows.length?'尚未填入，请核对后点击「确认填入」':'暂无记录'}</h3>
+ <small>请核对整张表。每轮修改都会更新草稿，不会更改实验数据。</small>
+ <div class="scroll"><table><thead><tr><th>#</th><th>时间</th><th>项目</th><th>内容</th></tr></thead>
+ <tbody>${rows.join('')}</tbody></table></div>
+ ${rows.length?'':'暂无记录，可继续补充。'}
+ ${(lab.turns||[]).map((s,i)=>`<div>第 ${i+1} 轮：${esc(s)}</div>`).join('')}
+ <label>修改要求<textarea id="labInstruction" rows="2" maxlength="4000" placeholder="把第 2 行时间改为 09:35，再增加 10:00 开始加热">${esc(lab.instruction)}</textarea></label>
+ <div class="row">${button('发送修改','reviseLab')}${rows.length?button('确认填入','confirmLab','primary'):''}${button('放弃草稿','discardLab')}</div>`;
+}
+function clearDraft(){
+ delete lab.rows;lab.turns=[];lab.instruction='';lab.request=null;
+ if(!$('labDraft'))return;
+ $('labDraft').innerHTML='';
+ $('labStatus').textContent='';
+ const btn=document.querySelector('[data-cmd="recognize"]');
+ btn.disabled=false;btn.textContent=lab.cloud?'生成表格':'识别并填入';
+}
+function confirmLab(){
+ const fields={},records={},notes=[],events=[];
+ const names=new Map([['受试者','subject'],['体感温度','feltTemperature'],['特殊情况','specialNotes']]);
+ const metrics=new Map(Object.entries(recordTypes).map(([key,[label]])=>[label,key]));
+ metrics.set('腋温','coreTemperature');
+ for(const [time,label,value] of lab.rows){
+  const key=metrics.get(label),field=names.get(label);
+  const line=[time,value].filter(Boolean).join(' ');
+  if(field&&!time&&!(field in fields))fields[field]=value;
+  else if(label==='活动')events.push(line);
+  else if(label==='备注')notes.push(line);
+  else if(key&&time){
+   const parts=key==='bloodPressure'?value.split('/'): [value];
+   const cols=Object.keys(recordTypes[key][1]);
+   if(!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time)||parts.length!==cols.length||
+      parts.some(v=>!v.trim()||!Number.isFinite(Number(v)))){
+    $('labStatus').textContent='无法写入 '+time+' '+label+'，请让 AI 将时间改为 HH:MM、数值去掉单位，血压用 120/80。';
+    return;
+   }
+   const point={time};
+   cols.forEach((col,i)=>point[col]=Number(parts[i]));
+   (records[key]??=[]).push(point);
+  }else notes.push([time,label+'：'+value].filter(Boolean).join(' '));
+ }
+ const {changes,conflicts}=mergeLab({fields,records,notes,events});
+ clearDraft();
+ applyLab(changes,conflicts);
 }
 function labReview(){
  const times=new Map(),untimed=[];
@@ -295,7 +387,7 @@ function updateLab(keys){
  for(const key of keys){
   document.querySelectorAll('[data-path="'+key+'"],[data-path^="'+key+'."]').forEach(el=>{
    if(el.dataset.path===key)el.value=p[key]??'';
-   el.animate([{backgroundColor:'#adf1db'},{backgroundColor:'transparent'}],1800);
+   el.animate([{backgroundColor:'#ffc2c8'},{backgroundColor:'transparent'}],1800);
   });
  }
  if(step===2){
@@ -304,19 +396,35 @@ function updateLab(keys){
   draw();
  }
 }
-async function recognize(){
+async function recognize(revise=false){
  const input=$('labText'),box=$('labStatus'),btn=document.querySelector('[data-cmd="recognize"]');
- if(!input.value.trim())return input.focus();
- btn.disabled=true;box.textContent='识别中…';
- const text=input.value;
+ if(lab.reader||lab.request)return msg('正在读取或识别，请稍候');
+ if(!input.value.trim()&&!lab.image)return input.focus();
+ const body={text:input.value,cloud:$('labCloud').checked};
+ if(body.cloud&&lab.image)body.image=lab.image;
+ if(revise){
+  const edit=$('labInstruction');
+  if(!edit.value.trim())return edit.focus();
+  Object.assign(body,{rows:lab.rows,instruction:edit.value});
+ }
+ lab.request=body;
+ const controls=[btn,...$('labDraft').querySelectorAll('button,textarea')];
+ controls.forEach(el=>el.disabled=true);
+ box.textContent=revise?'正在修改表格…':'识别中…';
  try{
-  const data=await call('/api/lab-notes','POST',{text,cloud:$('labCloud').checked});
-  if(input.isConnected&&text===input.value) {
+  const data=await call('/api/lab-notes','POST',body);
+  if(!input.isConnected||lab.request!==body)return;
+  if(body.cloud){
+   lab.rows=data.rows;lab.instruction='';
+   lab.turns=revise?[...lab.turns,body.instruction]:[];
+   $('labDraft').innerHTML=draftView();
+   box.textContent='';
+  }else{
    const {changes,conflicts}=mergeLab(data);
    applyLab(changes,conflicts);
-  }else box.textContent='原文已变更，请重新识别';
- }catch(e){box.textContent=e.message}
- finally{btn.disabled=false}
+  }
+ }catch(e){if(lab.request===body)box.textContent=e.message}
+ finally{if(lab.request===body){lab.request=null;controls.forEach(el=>el.disabled=false)}}
 }
 function common(){
  const legacy=[['基础 TDC','tdc'],['基础收缩压','sbp'],['基础舒张压','dbp']].filter(([,k])=>p[k]!=null&&p[k]!=='');
@@ -833,13 +941,18 @@ async function configureAI(action){
 async function command(cmd){
  const [action,arg,num]=cmd.split(':'),i=Number(arg);
  msg('');
+ if(['next','export','home'].includes(action)&&!await allowDraftSkip(action))return;
  switch(action){
+ case 'removeImage':return setLabImage(null);
  case 'aiSettings':showAIStatus(await call(aiPath));$('aiDialog').showModal();return;
  case 'aiClose':$('aiDialog').close();return;
  case 'aiSave':return configureAI('save');
  case 'aiTest':return configureAI('test');
  case 'aiDelete':return configureAI('delete');
  case 'recognize':return recognize();
+ case 'reviseLab':return recognize(true);
+ case 'confirmLab':return confirmLab();
+ case 'discardLab':return clearDraft();
  case 'resolveLab':{
   if(sequence!==lab.version)throw Error('数据已修改，请重新识别');
   const {key,index,value}=lab.conflicts[i];
@@ -950,10 +1063,19 @@ document.addEventListener('click',e=>{
  const btn=e.target.closest('button');
  if(btn&&!$('view').inert)command(btn.dataset.cmd||btn.id).catch(msg);
 });
+document.addEventListener('paste',e=>{
+ if(e.target.id!=='labText'||!lab.cloud)return;
+ const file=e.clipboardData?.files[0];
+ if(file){e.preventDefault();setLabImage(file)}
+});
 document.addEventListener('input',e=>{
  const t=e.target,path=t.dataset.path;
- if(t.id==='labText')lab.text=t.value;
- if(t.id==='labCloud')lab.cloud=t.checked;
+ if(t.id==='labText'){lab.text=t.value;clearDraft()}
+ if(t.id==='labCloud'){
+  lab.cloud=t.checked;lab.image='';lab.reader=null;clearDraft();
+  $('labImage').innerHTML=imageControls();
+ }
+ if(t.id==='labInstruction')lab.instruction=t.value;
  if(t.dataset.cell){
   const [i,j]=t.dataset.cell.split(':').map(Number);
   grid[i][j]=j&&t.value!==''?Number(t.value):t.value;
@@ -969,6 +1091,9 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',async e=>{
  const t=e.target;
  try{
+  if(t.id==='labFile'&&t.files.length){
+   const file=t.files[0];t.value='';return setLabImage(file);
+  }
   if(t.dataset.upload&&t.files.length){
    if(t.dataset.upload==='template'){
     const f=t.files[0],template=JSON.parse(await f.text());
@@ -1002,6 +1127,6 @@ document.addEventListener('change',async e=>{
   if(!t.dataset.path||t.dataset.path==='notes'||t.dataset.path.startsWith('heartHeight.')||t.dataset.path.startsWith('groups.'))draw();
  }catch(e){msg(e)}
 });
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(dirty||lab.rows?.length){e.preventDefault();e.returnValue=''}});
 window.onresize=()=>{if(step===2&&p)draw()};
 home().catch(msg);

@@ -240,8 +240,11 @@ def create_app(storage=None):
 
     @app.post("/api/lab-notes")
     def parse_lab_notes():
-        cloud = request.json.get("cloud") is True
-        return jsonify(lab_notes.parse(request.json["text"], cloud, shared_key() if cloud else ""))
+        request.max_content_length = 12 * 1024 * 1024
+        data = request.json
+        cloud = data.get("cloud") is True
+        return jsonify(lab_notes.parse(data.get("text", ""), cloud, shared_key() if cloud else "",
+                                       data.get("rows"), data.get("instruction"), data.get("image")))
 
     @app.get("/api/projects")
     def listing():
