@@ -80,6 +80,13 @@ PUERSAI-HPC 固定部署目录：`D:\CJY\doc2excel-html`。后续更新在原目
 
 无应用账号，所有能访问服务的人都能读写和删除共享实验。不要把开发服务器开放到公网。部署前需确认 PUERSAI-HPC 的运行环境、受限网段、服务进程及备份方案；WSGI 入口为 `app:create_app()`。
 
+### PUERSAI-HPC 更新流程
+
+1. 在本地 `master` 修改并按下节验证。用 `git status -sb` 和 `git diff` 核对变更，按文件暂存，检查 `git diff --cached` 后执行 `git commit`、`git push origin master`。记录 `git rev-parse HEAD`。
+2. SSH 登录 PUERSAI-HPC，确认上述固定目录和其中的 `app.py` 存在且可访问。否则停止并确认，不新建或改用其他目录。
+3. 在该目录运行 `git fetch origin master`、`git status -sb` 和 `git log --oneline HEAD..origin/master`。确认当前为 master、工作区干净、无本地独有提交，且 `git rev-parse origin/master` 等于目标提交。出现差异先停止，核对并备份服务器改动，需保留的源码修改回到本地提交。禁止直接复制覆盖、强制重置或清理服务器文件。
+4. 执行 `git pull --ff-only origin master`，用 `git rev-parse HEAD` 和 `git status -sb` 确认版本一致且工作区干净。若后端变更，确认无进行中的任务后按现有方式重启服务，再检查页面和关键接口。仅拉取代码不会刷新已运行的 Python 进程。
+
 ## 验证
 
 ```powershell

@@ -6,20 +6,21 @@
   <title>Chart Config Editor</title>
   <style>
     :root {
-      --bg: #f5f7fb;
+      --bg: #faf7f7;
       --panel: #ffffff;
-      --text: #172033;
-      --muted: #667085;
-      --line: #d7dde8;
-      --accent: #2563eb;
-      --accent-weak: #dbeafe;
+      --text: #30292b;
+      --muted: #6d6063;
+      --line: #d8ccce;
+      --accent: #bc2031;
+      accent-color: var(--accent);
+      --accent-weak: #fde7e9;
       --chart: #0f766e;
       --chart-bg: rgba(15, 118, 110, 0.16);
       --annotation: #7c3aed;
       --annotation-bg: rgba(124, 58, 237, 0.13);
       --danger: #b91c1c;
       --warning: #b45309;
-      --shadow: 0 10px 24px rgba(23, 32, 51, 0.08);
+      --shadow: 0 10px 24px rgba(48, 41, 43, 0.08);
       font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
     }
 
@@ -55,7 +56,7 @@
       color: #fff;
     }
 
-    button.primary:hover { color: #fff; opacity: 0.92; }
+    button.primary:hover { color: #fff; background: #951829; }
     button.danger { color: var(--danger); }
 
     button.tab-active {
@@ -195,7 +196,7 @@
       border: 1px solid var(--line);
       border-radius: 7px;
       padding: 8px 10px 10px;
-      background: #fbfcfe;
+      background: #fdfbfb;
       display: grid;
       gap: 6px;
     }
@@ -276,10 +277,10 @@
       white-space: nowrap;
     }
 
-    .badge { background: #eef2ff; color: #3730a3; }
+    .badge { background: #fde7e9; color: #951829; }
 
     .selection-meta {
-      background: #f1f5f9;
+      background: #f7f2f3;
       color: var(--muted);
     }
 
@@ -292,7 +293,7 @@
       align-items: center;
       padding: 6px 10px;
       border-bottom: 1px solid var(--line);
-      background: #fbfcfe;
+      background: #fdfbfb;
     }
 
     .board-toolbar .toolbar-field {
@@ -316,8 +317,8 @@
       overflow: auto;
       outline: none;
       background:
-        linear-gradient(#eef2f7 1px, transparent 1px),
-        linear-gradient(90deg, #eef2f7 1px, transparent 1px);
+        linear-gradient(#f3edef 1px, transparent 1px),
+        linear-gradient(90deg, #f3edef 1px, transparent 1px);
       background-size: 20px 20px;
     }
 
@@ -359,7 +360,7 @@
     }
 
     .rect.selected {
-      outline: 3px solid rgba(37, 99, 235, 0.32);
+      outline: 3px solid rgba(188, 32, 49, 0.32);
       z-index: 5;
     }
 
@@ -382,8 +383,8 @@
       margin-top: 4px;
       max-width: 100%;
       border-radius: 999px;
-      background: rgba(37, 99, 235, 0.12);
-      color: #1d4ed8;
+      background: rgba(188, 32, 49, 0.12);
+      color: #951829;
       font-size: 11px;
       line-height: 1.2;
       padding: 2px 6px;
@@ -395,7 +396,7 @@
     .selection-marquee {
       position: absolute;
       border: 1px solid var(--accent);
-      background: rgba(37, 99, 235, 0.12);
+      background: rgba(188, 32, 49, 0.12);
       pointer-events: none;
       z-index: 10;
     }
@@ -406,8 +407,8 @@
       bottom: 0;
       width: 13px;
       height: 13px;
-      border-left: 2px solid rgba(23, 32, 51, 0.3);
-      border-top: 2px solid rgba(23, 32, 51, 0.3);
+      border-left: 2px solid rgba(48, 41, 43, 0.3);
+      border-top: 2px solid rgba(48, 41, 43, 0.3);
       background: rgba(255, 255, 255, 0.78);
       cursor: nwse-resize;
     }
@@ -438,7 +439,7 @@
     .drawer {
       background: var(--panel);
       border-top: 1px solid var(--line);
-      box-shadow: 0 -4px 16px rgba(23, 32, 51, 0.06);
+      box-shadow: 0 -4px 16px rgba(48, 41, 43, 0.06);
       transition: max-height 0.18s ease;
       max-height: 360px;
       display: flex;
@@ -496,7 +497,7 @@
     }
 
     .preset-table th {
-      background: #f8fafc;
+      background: #faf7f7;
       color: var(--muted);
       font-weight: 600;
     }
@@ -504,7 +505,7 @@
     .validation-panel {
       border: 1px solid var(--line);
       border-radius: 6px;
-      background: #f8fafc;
+      background: #faf7f7;
       padding: 8px 10px;
       font-size: 12px;
       line-height: 1.45;
@@ -529,10 +530,10 @@
       max-width: 360px;
       padding: 10px 14px;
       border-radius: 8px;
-      background: #172033;
+      background: #30292b;
       color: #fff;
       font-size: 13px;
-      box-shadow: 0 12px 28px rgba(23, 32, 51, 0.25);
+      box-shadow: 0 12px 28px rgba(48, 41, 43, 0.25);
       opacity: 0;
       transform: translateY(8px);
       transition: opacity 0.18s ease, transform 0.18s ease;
